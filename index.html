@@ -558,27 +558,71 @@ function cloudState(){ return lget(K.cloud)||{}; }
 function cloudSet(o){ var c=cloudState(); for(var k in o) c[k]=o[k]; lset(K.cloud,c); return c; }
 function cloudKey(){ var c=cloudState(); if(!/^[0-9a-f]{32}$/.test(c.key||"")){ var b=new Uint8Array(16); crypto.getRandomValues(b); c=cloudSet({key:Array.prototype.map.call(b,function(v){ return (v+256).toString(16).slice(1); }).join("")}); } return c.key; }
 function restoreCode(){ return installId()+"."+cloudKey(); }
+// Timing: an upload goes out 8 seconds after the last change, and never within 10 minutes of the one before.
+// Every change bumps "rev". An upload remembers the rev it copied, and only that rev is marked as backed up, so a
+// change made while a copy is on its way stays "dirty" and goes in the next one.
+var CLOUD_QUIET=8000, CLOUD_GAP=10*60*1000;
 var cloudBusy=false, cloudTimer=null;
+// Sets the timer for the next automatic upload: at least `ms` from now, and not before the 10-minute gap is over.
+function cloudPlan(ms){
+  clearTimeout(cloudTimer); cloudTimer=null;
+  if(!S || S.profile.cloudBackup!==true) return;
+  var c=cloudState(); if(!c.dirty) return;
+  var wait=Math.max(ms||0, c.last ? c.last+CLOUD_GAP-Date.now() : 0);
+  cloudTimer=setTimeout(function(){ cloudTimer=null; cloudSave(false); }, wait);
+}
 function cloudSave(force){
-  if(S.profile.cloudBackup!==true || cloudBusy || navigator.onLine===false) return;
-  var c=cloudState(); if(!force && (!c.dirty || (c.last && Date.now()-c.last<10*60*1000))) return;
+  if(S.profile.cloudBackup!==true || cloudBusy || navigator.onLine===false) return;   // busy: the upload in flight plans the next one. Offline: the "online" event does.
+  var c=cloudState();
+  if(!force){ if(!c.dirty) return; if(c.last && Date.now()-c.last<CLOUD_GAP){ cloudPlan(); return; } }
+  var rev=c.rev||0;
   cloudBusy=true;
   funcPost("backup",{action:"save", install_id:installId(), key:cloudKey(), data:exportData()}, 30000).then(function(){
-    cloudBusy=false; cloudSet({last:Date.now(), dirty:false, err:null}); if(force){ toast("Backed up online."); if(S.settings) safeRender(); }
+    cloudBusy=false;
+    var pending=(cloudState().rev||0)!==rev;   // changed while this copy was on its way
+    cloudSet({last:Date.now(), dirty:pending, err:null}); cloudPlan();
+    if(force){ toast("Backed up online."); if(S.settings) safeRender(); }
   }, function(e){
-    cloudBusy=false; var soon=e&&e.message==="too_soon"; if(!soon) cloudSet({err:"the backup service couldn't be reached. It will try again."});
+    cloudBusy=false; var soon=e&&e.message==="too_soon";
+    if(!soon) cloudSet({dirty:true, err:"the backup service couldn't be reached. It will try again."});
+    cloudPlan(soon?60*1000:CLOUD_GAP);
     if(force){ toast(soon?"Backed up a moment ago. Try again in a minute.":"Online backup failed. It will try again later."); if(S.settings) safeRender(); }
   });
 }
-function cloudTouch(){ if(!S || S.profile.cloudBackup!==true) return; if(!cloudState().dirty) cloudSet({dirty:true}); clearTimeout(cloudTimer); cloudTimer=setTimeout(function(){ cloudSave(false); },8000); }
-function cloudRestore(code){
-  var m=String(code||"").trim().toLowerCase().match(/^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.([0-9a-f]{32})$/);
-  if(!m){ toast("That doesn't look like a restore code."); return; }
+function cloudTouch(){ if(!S || S.profile.cloudBackup!==true) return; cloudSet({dirty:true, rev:(cloudState().rev||0)+1}); cloudPlan(CLOUD_QUIET); }
+function parseRestoreCode(code){ return String(code||"").trim().toLowerCase().match(/^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.([0-9a-f]{32})$/); }
+// Restoring by code also links this phone to that backup: it takes over the code and keeps the online copy up to date.
+// codeRestoreBox() says so and asks before this runs.
+function cloudRestore(m){
   toast("Looking for your backup\u2026");
   funcPost("backup",{action:"restore", install_id:m[1], key:m[2]}, 30000).then(function(res){
-    if(!restoreObject(res.data)) return;
-    lset(K.install,m[1]); cloudSet({key:m[2], last:Date.parse(res.saved)||Date.now(), dirty:false, err:null}); S.profile.cloudBackup=true; saveProfile(); safeRender();
+    var hadData=S.profile.setup===true;
+    if(!restoreObject(res.data)) return;   // checked in full before anything changes; a bad copy links nothing
+    lset(K.install,m[1]); S.profile.cloudBackup=true; saveProfile();
+    // A new phone now matches the online copy. A phone that already had its own history has more than the copy does.
+    cloudSet({key:m[2], last:Math.min(Date.parse(res.saved)||Date.now(), Date.now()), dirty:hadData, err:null}); cloudPlan(CLOUD_QUIET);
+    safeRender();
   }, function(e){ toast(e&&e.status===404?"No backup found for that code.":"Couldn't reach the backup service. Check your connection and try again."); });
+}
+function codeRestoreBox(inputId, buttonText){
+  var inp=h("input",{class:"inp",type:"text",id:inputId,placeholder:"Paste a restore code","aria-label":"Restore code",autocomplete:"off",autocapitalize:"off",spellcheck:"false"});
+  var ask=h("div",{class:"linkask"});
+  function close(){ clear(ask); }
+  var go=h("button",{type:"button",class:"ghost",style:"width:100%;margin-top:8px",onclick:function(){
+    var m=parseRestoreCode(inp.value); if(!m){ close(); toast("That doesn't look like a restore code."); return; }
+    var other=S.profile.cloudBackup===true && restoreCode()!==m[1]+"."+m[2];
+    close();
+    ask.appendChild(h("p",{class:"youranswer",style:"margin:10px 0 8px"},
+      h("b",null,"This links this phone to that online backup. "),
+      "Online backup is switched on here, and from now on this phone's cards, answers, sessions, clip reviews and settings are saved online under that code."+
+      (other?" The restore code this phone has now stops being updated.":"")+
+      " Claude grading and appeal sharing are not switched on by a restore."));
+    ask.appendChild(h("div",{class:"row"},
+      h("button",{type:"button",class:"ghost",onclick:close},"Cancel"),
+      h("button",{type:"button",class:"primary",onclick:function(){ close(); cloudRestore(m); }},"Link and restore")));
+  }},buttonText);
+  inp.addEventListener("input",close);
+  return [inp, go, ask];
 }
 function copyText(t, done){
   function fb(){ var ta=h("textarea",{style:"position:fixed;left:-9999px"}); ta.value=t; document.body.appendChild(ta); ta.select(); try{ document.execCommand("copy"); toast(done); }catch(e){ toast("Couldn't copy. Select the text and copy it by hand."); } ta.remove(); }
@@ -743,7 +787,8 @@ var S = {
   settings:false, mSession:null, open:{}, delArm:null, ans:{}, clipTimer:lget(K.clipTimer), dform:{exec:null,causes:[]}
 };
 if(typeof S.draft._step==="number" && S.draft._step>=0) S.step=Math.min(S.draft._step,LAST);
-function saveProfile(){ lset(K.profile,S.profile); }
+var profileSaved=JSON.stringify(S.profile);   // rank, settings and custom reasons are in the backup too: a real change to them counts as an edit
+function saveProfile(){ lset(K.profile,S.profile); var j=JSON.stringify(S.profile); if(j!==profileSaved){ profileSaved=j; cloudTouch(); } }
 function saveManual(){ lset(K.manual,{reviews:S.reviews, recall:S.recall, snap:S.snap, appeals:S.appeals, bestStreak:S.bestStreak}); cloudTouch(); }
 function saveDebrief(){ lset(K.debrief,{sessions:S.sessions}); cloudTouch(); }
 function saveClips(){ lset(K.clips,{clips:S.clips}); cloudTouch(); }
@@ -797,9 +842,7 @@ function renderSetup(v){
     go,
     h("p",{class:"faint",style:"margin:14px 0 0",text:"Moving from another phone, or have a backup file?"}),
     h("button",{type:"button",class:"ghost",style:"width:100%",onclick:pickRestore},"Restore from a backup file"),
-    (function(){ var inp=h("input",{class:"inp",type:"text",id:"setup-code",placeholder:"Paste a restore code","aria-label":"Restore code",autocomplete:"off",autocapitalize:"off",spellcheck:"false"});
-      return h("details",{class:"more",style:"margin-top:10px"}, h("summary",{text:"Or restore an online backup with a code"}), inp,
-        h("button",{type:"button",class:"ghost",style:"width:100%;margin-top:8px",onclick:function(){ cloudRestore(inp.value); }},"Restore from code")); })()));
+    h("details",{class:"more",style:"margin-top:10px"}, h("summary",{text:"Or restore an online backup with a code"}), codeRestoreBox("setup-code","Restore from code"))));
 }
 
 // ===================== MANUAL =====================
@@ -2544,46 +2587,94 @@ var restoreInput=h("input",{type:"file",accept:".json,application/json,text/plai
 document.body.appendChild(restoreInput);
 restoreInput.addEventListener("change",function(){ var f=restoreInput.files&&restoreInput.files[0]; if(f) restoreFrom(f); restoreInput.value=""; });
 function pickRestore(){ restoreInput.click(); }
+// Restore happens in two steps so a bad file can't leave part of itself behind: readBackup() checks the whole
+// backup and works out the merged result without touching the app, and only then does applyBackup() put it in place.
+// Every backup this app has written starts with app:"clip-review"; fields that newer versions added may be missing.
+function isObj(x){ return !!x && typeof x==="object" && !Array.isArray(x); }
+function bkFail(){ throw new Error("bad"); }
+function bkMap(x){ if(x==null) return {}; if(!isObj(x)) bkFail(); return x; }                      // a missing part is fine, the wrong kind of thing is not
+function bkMapOf(x){ var m=bkMap(x); Object.keys(m).forEach(function(k){ if(m[k]!=null && !isObj(m[k])) bkFail(); }); return m; }
+function bkList(x, arrays, maps){
+  if(x==null) return []; if(!Array.isArray(x)) bkFail();
+  return x.filter(function(it){ if(it==null) return false; if(!isObj(it)) bkFail();
+    (arrays||[]).forEach(function(k){ if(it[k]!=null && !Array.isArray(it[k])) bkFail(); });
+    (maps||[]).forEach(function(k){ if(it[k]!=null && !isObj(it[k])) bkFail(); });
+    return true; });
+}
+// What a backup may never switch on: these send data off the phone, so each phone decides for itself.
+var SHARE_KEYS=["cloudBackup","aiGrade","shareAppeals","sendErrors"];
+function readBackup(o){
+  if(!isObj(o) || o.app!=="clip-review") throw new Error("not");
+  if(o.pack && o.pack!==P.id) throw new Error("pack");
+  var man=bkMap(o.manual), n={added:{clips:0,sessions:0,cards:0,reasons:0}, draft:null, live:null}, seen;
+  n.clips=S.clips.slice(); seen={}; n.clips.forEach(function(x){ seen[x.id]=1; });
+  bkList(o.clips,["situation"],["checks"]).forEach(function(c){ if(c.id && !seen[c.id]){ n.clips.push(c); seen[c.id]=1; n.added.clips++; } });
+  n.sessions=S.sessions.slice(); seen={}; n.sessions.forEach(function(x){ seen[x.id]=1; });
+  bkList(o.sessions,["games","causes"]).forEach(function(s){ if(s.id && !seen[s.id]){ n.sessions.push(s); seen[s.id]=1; n.added.sessions++; } });
+  n.appeals=S.appeals.slice(); seen={}; n.appeals.forEach(function(x){ seen[x.ts+"|"+x.id]=1; });
+  bkList(man.appeals,["points"]).forEach(function(x){ if(!seen[x.ts+"|"+x.id]){ n.appeals.push(Array.isArray(x.points)?x:Object.assign({},x,{points:[]})); seen[x.ts+"|"+x.id]=1; } });
+  n.recall=S.recall.slice(); seen={}; n.recall.forEach(function(x){ seen[x.ts+"|"+x.id]=1; });
+  bkList(man.recall).forEach(function(x){ if(!seen[x.ts+"|"+x.id]){ n.recall.push(x); seen[x.ts+"|"+x.id]=1; } });
+  n.recall.sort(function(a,b){ return a.ts-b.ts; });
+  if(man.bestStreak!=null && typeof man.bestStreak!=="number") bkFail();
+  n.bestStreak=Math.max(S.bestStreak||0, man.bestStreak||0);
+  n.snap=Object.assign({},S.snap); var sn=bkMap(man.snap); Object.keys(sn).forEach(function(d){ if(!n.snap[d]) n.snap[d]=sn[d]; });
+  n.reviews=Object.assign({},S.reviews); var rv=bkMapOf(man.reviews);
+  Object.keys(rv).forEach(function(id){ var mine=n.reviews[id], theirs=rv[id]; if(theirs && (!mine || (theirs.last||"")>(mine.last||""))){ n.reviews[id]=theirs; n.added.cards++; } });
+  if(o.draft!=null){ if(!isObj(o.draft)) bkFail(); if(o.draft.type && !S.draft.type){ n.draft=normDraft(Object.assign({},o.draft)); n.step=(typeof o.draft._step==="number"&&o.draft._step>=0)?Math.min(o.draft._step,LAST):-1; } }
+  if(o.live!=null){ if(!isObj(o.live) || !Array.isArray(o.live.games)) bkFail(); if(!S.live) n.live=o.live; }
+  var orc=bkMap(o.recoil), guns=orc.guns==null?[]:orc.guns, olog=bkList(orc.log), orev=bkMapOf(orc.reviews), obest=bkMap(orc.best);
+  if(!Array.isArray(guns) || guns.some(function(id){ return typeof id!=="string"; })) bkFail();
+  Object.keys(obest).forEach(function(id){ if(typeof obest[id]!=="number") bkFail(); });
+  n.recoil={guns:(S.recoil.guns||[]).slice(), reviews:Object.assign({},S.recoil.reviews), log:(S.recoil.log||[]).slice(), best:Object.assign({},S.recoil.best)};
+  guns.forEach(function(id){ if(n.recoil.guns.indexOf(id)<0) n.recoil.guns.push(id); });
+  Object.keys(orev).forEach(function(id){ var m=n.recoil.reviews[id], th=orev[id]; if(th && (!m || (th.last||"")>(m.last||""))) n.recoil.reviews[id]=th; });
+  seen={}; n.recoil.log.forEach(function(x){ seen[x.ts+"|"+x.id]=1; }); olog.forEach(function(x){ if(!seen[x.ts+"|"+x.id]){ n.recoil.log.push(x); seen[x.ts+"|"+x.id]=1; } });
+  n.recoil.log.sort(function(a,b){ return a.ts-b.ts; });
+  Object.keys(obest).forEach(function(id){ if(n.recoil.best[id]==null || obest[id]>n.recoil.best[id]) n.recoil.best[id]=obest[id]; });
+  // profile
+  var op=o.profile==null?null:bkMap(o.profile), mine=S.profile; n.profile=Object.assign({},mine);
+  if(op){
+    ["mains","banBackups","themeLog"].forEach(function(k){ if(op[k]!=null && !Array.isArray(op[k])) bkFail(); });
+    var oReasons=bkList(op.customReasons), oWrite=bkList(op.writeIns), oDiv=bkMap(op.divSize);
+    if(op.setup && !mine.setup){
+      // A new phone takes the backup's profile, except the sharing choices: those stay as they are on this phone (off, on a new one).
+      Object.assign(n.profile, op);
+      SHARE_KEYS.forEach(function(k){ if(mine[k]===undefined) delete n.profile[k]; else n.profile[k]=mine[k]; });
+      if(op.sendErrors===false) n.profile.sendErrors=false;   // crash reports are on unless turned off, so an "off" comes along
+    } else {
+      // Already set up: keep this phone's choices, add what only the backup has.
+      var rk={}, cr=(mine.customReasons||[]).slice(); cr.forEach(function(r){ rk[r.k]=1; });
+      oReasons.forEach(function(r){ if(r.k && !rk[r.k]){ cr.push(r); rk[r.k]=1; n.added.reasons++; } });
+      if(n.added.reasons) n.profile.customReasons=cr;
+      var wk={}, wi=(mine.writeIns||[]).slice(), wn=0; wi.forEach(function(w){ wk[w.ts+"|"+w.t]=1; });
+      oWrite.forEach(function(w){ if(w.t && !wk[w.ts+"|"+w.t]){ wi.push(w); wk[w.ts+"|"+w.t]=1; wn++; } });
+      if(wn) n.profile.writeIns=wi;
+      var dv=Object.assign({},mine.divSize), dn=0; Object.keys(oDiv).forEach(function(r){ if(dv[r]==null && oDiv[r]!=null){ dv[r]=oDiv[r]; dn++; } });
+      if(dn) n.profile.divSize=dv;
+      ["retention","sessionCap","bedClip","rankSystem","goalRank","banBackups","rotate","sessMode","drill","weekGoal"].forEach(function(k){ if(mine[k]==null && op[k]!=null) n.profile[k]=op[k]; });
+    }
+  }
+  return n;
+}
+function applyBackup(n){
+  S.clips=n.clips; S.sessions=n.sessions; S.appeals=n.appeals; S.recall=n.recall; S.bestStreak=n.bestStreak; S.snap=n.snap; S.reviews=n.reviews;
+  S.recoil.guns=n.recoil.guns; S.recoil.reviews=n.recoil.reviews; S.recoil.log=n.recoil.log; S.recoil.best=n.recoil.best;
+  S.profile=n.profile;
+  if(n.draft){ S.draft=n.draft; S.step=n.step; lset(K.draft,S.draft); }
+  if(n.live){ S.live=n.live; saveLive(); }
+  saveRecoil(); saveClips(); saveDebrief(); saveManual(); saveProfile();
+}
+// Used by both "Restore from file" and restore by code. Returns false, with nothing changed, when the backup is refused.
 function restoreObject(o){
-    try{
-      if(!o || typeof o!=="object") throw new Error("not"); if(o.pack && o.pack!==P.id) throw new Error("pack");
-      var added={clips:0,sessions:0,cards:0,reasons:0}, gotDraft=false;
-      (o.clips||[]).forEach(function(c){ if(c&&c.id&&!S.clips.some(function(x){ return x.id===c.id; })){ S.clips.push(c); added.clips++; } });
-      (o.sessions||[]).forEach(function(s){ if(s&&s.id&&!S.sessions.some(function(x){ return x.id===s.id; })){ S.sessions.push(s); added.sessions++; } });
-      var aseen={}; S.appeals.forEach(function(x){ aseen[x.ts+"|"+x.id]=1; });
-      ((o.manual&&o.manual.appeals)||[]).forEach(function(x){ if(x&&!aseen[x.ts+"|"+x.id]){ S.appeals.push(x); aseen[x.ts+"|"+x.id]=1; } });
-      if(o.manual&&o.manual.bestStreak>(S.bestStreak||0)) S.bestStreak=o.manual.bestStreak;
-      var seen={}; S.recall.forEach(function(x){ seen[x.ts+"|"+x.id]=1; });
-      ((o.manual&&o.manual.recall)||[]).forEach(function(x){ if(x&&!seen[x.ts+"|"+x.id]){ S.recall.push(x); seen[x.ts+"|"+x.id]=1; } });
-      S.recall.sort(function(a,b){ return a.ts-b.ts; });
-      var sn=(o.manual&&o.manual.snap)||{}; Object.keys(sn).forEach(function(d){ if(!S.snap[d]) S.snap[d]=sn[d]; });
-      var rv=(o.manual&&o.manual.reviews)||{}; Object.keys(rv).forEach(function(id){ var mine=S.reviews[id], theirs=rv[id]; if(theirs && (!mine || (theirs.last||"")>(mine.last||""))){ S.reviews[id]=theirs; added.cards++; } });
-      if(o.draft && o.draft.type && !S.draft.type){ S.draft=normDraft(o.draft); S.step=(typeof o.draft._step==="number"&&o.draft._step>=0)?Math.min(o.draft._step,LAST):-1; lset(K.draft,S.draft); gotDraft=true; }
-      if(o.live && !S.live){ S.live=o.live; saveLive(); }
-      var orc=o.recoil; if(orc && typeof orc==="object"){
-        (orc.guns||[]).forEach(function(id){ if(S.recoil.guns.indexOf(id)<0) S.recoil.guns.push(id); });
-        Object.keys(orc.reviews||{}).forEach(function(id){ var m=S.recoil.reviews[id], th=orc.reviews[id]; if(th && (!m || (th.last||"")>(m.last||""))) S.recoil.reviews[id]=th; });
-        var rs={}; S.recoil.log.forEach(function(x){ rs[x.ts+"|"+x.id]=1; }); (orc.log||[]).forEach(function(x){ if(x && !rs[x.ts+"|"+x.id]){ S.recoil.log.push(x); rs[x.ts+"|"+x.id]=1; } });
-        S.recoil.log.sort(function(a,b){ return a.ts-b.ts; });
-        Object.keys(orc.best||{}).forEach(function(id){ if(S.recoil.best[id]==null || orc.best[id]>S.recoil.best[id]) S.recoil.best[id]=orc.best[id]; });
-        lset(K.recoil,S.recoil);
-      }
-      var op=o.profile;
-      if(op && op.setup && !S.profile.setup){ S.profile=Object.assign(S.profile,op); }
-      else if(op){
-        // Already set up: keep this phone's choices, add what only the backup has.
-        var rk={}; (S.profile.customReasons||[]).forEach(function(r){ rk[r.k]=1; });
-        (op.customReasons||[]).forEach(function(r){ if(r&&r.k&&!rk[r.k]){ (S.profile.customReasons=S.profile.customReasons||[]).push(r); rk[r.k]=1; added.reasons++; } });
-        var wk={}; (S.profile.writeIns||[]).forEach(function(w){ wk[w.ts+"|"+w.t]=1; });
-        (op.writeIns||[]).forEach(function(w){ if(w&&w.t&&!wk[w.ts+"|"+w.t]){ (S.profile.writeIns=S.profile.writeIns||[]).push(w); wk[w.ts+"|"+w.t]=1; } });
-        Object.keys(op.divSize||{}).forEach(function(r){ S.profile.divSize=S.profile.divSize||{}; if(S.profile.divSize[r]==null) S.profile.divSize[r]=op.divSize[r]; });
-        ["retention","sessionCap","bedClip","rankSystem","goalRank","banBackups","rotate","sessMode","drill","weekGoal","aiGrade"].forEach(function(k){ if(S.profile[k]==null && op[k]!=null) S.profile[k]=op[k]; });
-      }
-      saveClips(); saveDebrief(); saveManual(); saveProfile(); S.settings=false; safeRender(); window.scrollTo(0,0);
-      var parts=[]; if(added.cards) parts.push(added.cards+" card"+(added.cards===1?"":"s")); if(added.sessions) parts.push(added.sessions+" session"+(added.sessions===1?"":"s")); if(added.clips) parts.push(added.clips+" clip review"+(added.clips===1?"":"s")); if(added.reasons) parts.push(added.reasons+" custom reason"+(added.reasons===1?"":"s")); if(gotDraft) parts.push("your unfinished review");
-      toast(parts.length?"Restored "+parts.join(", ")+".":"Nothing new in that backup.");
-      return true;
-    }catch(e){ toast(e&&e.message==="pack"?"That backup is for a different game.":"That isn't a Clip Review backup."); return false; }
+  var n;
+  try{ n=readBackup(o); }
+  catch(e){ var why=e&&e.message; toast(why==="pack"?"That backup is for a different game. Nothing was changed.":why==="not"?"That isn't a Clip Review backup. Nothing was changed.":"That backup is damaged, so nothing was restored."); return false; }
+  applyBackup(n);
+  S.settings=false; safeRender(); window.scrollTo(0,0);
+  var added=n.added, parts=[]; if(added.cards) parts.push(added.cards+" card"+(added.cards===1?"":"s")); if(added.sessions) parts.push(added.sessions+" session"+(added.sessions===1?"":"s")); if(added.clips) parts.push(added.clips+" clip review"+(added.clips===1?"":"s")); if(added.reasons) parts.push(added.reasons+" custom reason"+(added.reasons===1?"":"s")); if(n.draft) parts.push("your unfinished review");
+  toast(parts.length?"Restored "+parts.join(", ")+".":"Nothing new in that backup.");
+  return true;
 }
 function restoreFrom(file){
   var r=new FileReader();
@@ -2647,7 +2738,7 @@ function renderSettings(v){
   v.appendChild(h("section",{class:"panel"}, h("h2",{text:"Weekly goal"}),
     h("div",{class:"field",style:"margin-bottom:0"}, h("div",{class:"q"},"Practice days per week",h("span",{class:"note",text:"A day counts when you answer a card, practice recoil, log a ranked session or review a clip. It measures showing up, not grades."})), wgG)));
   // online backup: opt-in copy of the backup file, kept under a restore code
-  var cl=cloudState(), obG=h("div",{class:"seg small"}), codeIn=h("input",{class:"inp",type:"text",id:"restore-code",placeholder:"Paste a restore code",autocomplete:"off",autocapitalize:"off",spellcheck:"false"});
+  var cl=cloudState(), obG=h("div",{class:"seg small"});
   [["on","On"],["off","Off"]].forEach(function(o){ obG.appendChild(h("button",{type:"button","data-k":o[0],"aria-pressed":String((p.cloudBackup===true)===(o[0]==="on")),onclick:function(){ S.profile.cloudBackup=o[0]==="on"; saveProfile(); if(S.profile.cloudBackup) cloudSave(true); safeRender(); }},o[1])); });
   v.appendChild(h("section",{class:"panel"}, h("h2",{text:"Online backup"}),
     h("p",{class:"sub",text:"Keeps a copy of your backup online and updates it as you use the app, so a wiped browser or a lost phone doesn't cost you your history. There's no account: the copy sits under a restore code that only this phone has."}),
@@ -2655,9 +2746,8 @@ function renderSettings(v){
     p.cloudBackup===true ? h("div",{class:"field"}, h("div",{class:"q"},"Your restore code",h("span",{class:"note",text:"Save it somewhere off this phone, for example email it to yourself. Anyone with the code can read this backup."})),
       h("p",{class:"youranswer",style:"font-family:monospace;font-size:12px",text:restoreCode()}),
       h("div",{class:"row"}, h("button",{type:"button",class:"ghost",onclick:function(){ copyText(restoreCode(),"Restore code copied."); }},"Copy code"), h("button",{type:"button",class:"ghost",onclick:function(){ cloudSave(true); }},"Back up now")),
-      h("p",{class:"faint",style:"margin:8px 0 0",text: cl.last ? "Last online backup: "+fmtAgo(cl.last)+"." : cl.err ? "Not backed up yet: "+cl.err : "Not backed up yet."})) : null,
-    h("div",{class:"field",style:"margin-bottom:0"}, h("label",{class:"q",for:"restore-code"},"Restore from a code"), codeIn,
-      h("button",{type:"button",class:"ghost",style:"margin-top:8px",onclick:function(){ cloudRestore(codeIn.value); }},"Restore"))));
+      h("p",{class:"faint",style:"margin:8px 0 0",text: cl.last ? "Last online backup: "+fmtAgo(cl.last)+"."+(cl.dirty?" Changes since then are waiting and go up within about 10 minutes.":"") : cl.err ? "Not backed up yet: "+cl.err : "Not backed up yet."})) : null,
+    h("div",{class:"field",style:"margin-bottom:0"}, h("label",{class:"q",for:"restore-code"},"Restore from a code",h("span",{class:"note",text:"Links this phone to that backup and switches online backup on here."})), codeRestoreBox("restore-code","Restore"))));
   // grader appeals: review and send for tuning
   var ap=S.appeals.slice().reverse(), apPanel=h("section",{class:"panel"}, h("h2",{text:"Grader appeals ("+ap.length+")"}),
     h("p",{class:"sub",text:"Every time someone says the grader missed something, the answer and their note land here. Copy them and send them to Claude to tune the key points, or to spot answers that stretch the truth."}));
@@ -2717,9 +2807,9 @@ document.getElementById("proofbtn").addEventListener("click",function(){ S.setti
 document.addEventListener("visibilitychange",function(){ if(document.visibilityState==="visible" && S.ui.tab==="manual" && !S.settings && !S.mSession && !typing()) safeRender(); });
 
 safeRender();
-flushOutbox(); window.addEventListener("online", flushOutbox);
+flushOutbox(); window.addEventListener("online", function(){ flushOutbox(); cloudPlan(2000); });
 try{ if(navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(function(){}); }catch(e){}
-setTimeout(function(){ try{ cloudSave(false); }catch(e){} },4000);   // send a backup that was still waiting when the app was last closed
+try{ cloudPlan(4000); }catch(e){}   // send a backup that was still waiting when the app was last closed
 if("serviceWorker" in navigator){ window.addEventListener("load",function(){ navigator.serviceWorker.register("sw.js").catch(function(){}); }); }
 })();
 </script>

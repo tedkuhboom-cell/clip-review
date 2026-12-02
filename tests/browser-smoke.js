@@ -92,7 +92,7 @@ const seed = {
   await page.click("#gear");
   await page.waitForSelector("text=Answer grading");
   await page.waitForSelector("text=Practice days per week");
-  await page.locator("section:has(h2:text('Online backup')) button:has-text('On')").click();
+  await page.locator("section:has(h2:text('Online backup')) button[data-k=on]").click();
   await page.waitForSelector("text=Your restore code");
   await page.waitForFunction(() => document.body.textContent.includes("Last online backup: today"));
   assert.ok(saved && saved.data.app === "clip-review" && saved.data.manual.recall.length === 2, "backup sent with the saved answers");
@@ -111,6 +111,8 @@ const seed = {
   await p2.click("text=Or restore an online backup with a code");
   await p2.fill("#setup-code", code);
   await p2.click("button:has-text('Restore from code')");
+  await p2.waitForSelector("text=This links this phone to that online backup.");   // says what it does, then asks
+  await p2.click("button:has-text('Link and restore')");
   await p2.waitForSelector("text=This week");
   const r2 = await p2.evaluate(() => ({ recall: JSON.parse(localStorage.getItem("apex_manual_v1")).recall.length, install: JSON.parse(localStorage.getItem("apex_install_id")) }));
   assert.strictEqual(r2.recall, 2, "restored phone has the answers");
