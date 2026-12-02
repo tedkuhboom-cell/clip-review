@@ -596,12 +596,8 @@ function parseRestoreCode(code){ return String(code||"").trim().toLowerCase().ma
 function cloudRestore(m){
   toast("Looking for your backup\u2026");
   funcPost("backup",{action:"restore", install_id:m[1], key:m[2]}, 30000).then(function(res){
-    var hadData=S.profile.setup===true;
-    if(!restoreObject(res.data)) return;   // checked in full before anything changes; a bad copy links nothing
-    lset(K.install,m[1]); S.profile.cloudBackup=true; saveProfile();
-    // A new phone now matches the online copy. A phone that already had its own history has more than the copy does.
-    cloudSet({key:m[2], last:Math.min(Date.parse(res.saved)||Date.now(), Date.now()), dirty:hadData, err:null}); cloudPlan(CLOUD_QUIET);
-    safeRender();
+    // The data and the link are saved together: a copy that is refused or can't be saved links nothing.
+    restoreObject(res&&res.data, {install:m[1], key:m[2], saved:res&&res.saved});
   }, function(e){ toast(e&&e.status===404?"No backup found for that code.":"Couldn't reach the backup service. Check your connection and try again."); });
 }
 function codeRestoreBox(inputId, buttonText){
@@ -2587,56 +2583,78 @@ var restoreInput=h("input",{type:"file",accept:".json,application/json,text/plai
 document.body.appendChild(restoreInput);
 restoreInput.addEventListener("change",function(){ var f=restoreInput.files&&restoreInput.files[0]; if(f) restoreFrom(f); restoreInput.value=""; });
 function pickRestore(){ restoreInput.click(); }
-// Restore happens in two steps so a bad file can't leave part of itself behind: readBackup() checks the whole
-// backup and works out the merged result without touching the app, and only then does applyBackup() put it in place.
+// Restore happens in three steps so a bad file or a full phone can't leave part of a backup behind:
+//   1. bkCheck() checks every record in the backup against the shapes this app has ever saved.
+//   2. readBackup() works out the merged result in copies, without touching the app.
+//   3. bkCommit() saves all of it as one unit: if any part can't be saved, the parts already saved are put back.
 // Every backup this app has written starts with app:"clip-review"; fields that newer versions added may be missing.
 function isObj(x){ return !!x && typeof x==="object" && !Array.isArray(x); }
+// Shapes. "s" text, "n" number, "b" yes/no, "sn" text or number, "*" any single value; [x] a list of x; {$map:x} named
+// entries of x; {field:x} a record (fields not listed are ignored). A field may be missing or empty (null), because
+// older versions didn't save every field, unless it ends in "!": every version saved it and the screens need it.
+// A list entry may not be missing either: a missing game or clip is what breaks the screens.
+var BK_REV={box:"n", s:"n", d:"n", due:"s!", last:"s", learned:"s", n:"n"};
+var BK_GAME={exec:"s", end:"s", why:"s", place:"n", kills:"n", lobby:"s", drill:"s", drillTried:"b", miss:["s"], clip:"b", clipDone:"b", ts:"n"};
+var BK_SESSION={id:"sn", date:"s", theme:"s", mode:"s", focusId:"sn", focus:"s", mod:"sn", exec:"s", causes:["s"], place:"n", rp:"n", startRp:"n", endRp:"n",
+  startRank:"s", startSize:"n", endRank:"s", endSize:"n", rpKnown:"b", note:"s", games:[BK_GAME], mins:"n", pregame:"b", drill:{ids:["s"], games:"n", tried:"n"}};
+var BK_LIVE={id:"s", start:"n", mode:"s", theme:"s", focusId:"sn", focus:"s", mod:"sn", startRp:"n", startRank:"s", startSize:"n", games:[BK_GAME],
+  pend:{exec:"s", end:"s", grp:"s", why:"s", lobby:"s", place:"*", kills:"*"}, drills:["s"], drillIdx:"n", drillStart:"n", rotate:"n", drillId:"s", pregame:"b"};
+var BK_CLIP={id:"sn", created:"n", date:"s", type:"s", map:"s", legend:"s", label:"s", situation:["s"], starter:"s", plan:"s", gut:"s", when:"s", lastGood:"s",
+  checks:{$map:"s"}, cause:"s", why:"s", kind:"s", habit:"s", theme:"s", savedBy:"s", themeHit:"s", fix:"s", rehearsed:"b", question:"s", answer:"s", qDone:"b", fromGame:{sid:"sn", i:"n"}};
+var BK_DRAFT=Object.assign({}, BK_CLIP, {_step:"n", _updated:"n"});
+var BK_SHAPE={
+  profile:{setup:"b", rank:"s", mains:["s"], newPerDay:"n", retention:"n", sessionCap:"n", bedClip:"n", rankSystem:"s", goalRank:"s", banBackups:["s"], rotate:"n", sessMode:"s",
+    drill:{id:"sn", title:"s", text:"s", date:"s"}, weekGoal:"n", theme:{id:"s", start:"s", base:"n", why:"s", src:"s"},
+    themeLog:[{id:"s", start:"s", end:"s", base:"n", after:"n", games:"n", done:"b"}], customReasons:[{k:"s", label:"s", mod:"sn", added:"s"}],
+    writeIns:[{t:"s", ts:"n", src:"s", st:"s"}], divSize:{$map:"n"}, aiGrade:"b", cloudBackup:"b", shareAppeals:"b", sendErrors:"b"},
+  manual:{reviews:{$map:BK_REV}, recall:[{ts:"n", d:"s", id:"sn", n:"n", t:"n", g:"s", ap:"b", k:"s", dn:"n", dt:"n", f:"b", by:"s", a:"s"}], snap:{$map:{own:"n", solid:"n", started:"n"}},
+    appeals:[{ts:"n", d:"s", id:"sn", points:["s"], note:"s", answer:"s", from:"s", to:"s", full:"b", by:"s", sent:"b"}], bestStreak:"n"},
+  sessions:[BK_SESSION], live:BK_LIVE, clips:[BK_CLIP], draft:BK_DRAFT,
+  recoil:{guns:["s"], reviews:{$map:BK_REV}, log:[{ts:"n", d:"s", id:"s", kind:"s", s:"n", g:"s", sched:"b", hit:"n", n:"n", guide:"b", range:"s"}], best:{$map:"n"}}
+};
 function bkFail(){ throw new Error("bad"); }
-function bkMap(x){ if(x==null) return {}; if(!isObj(x)) bkFail(); return x; }                      // a missing part is fine, the wrong kind of thing is not
-function bkMapOf(x){ var m=bkMap(x); Object.keys(m).forEach(function(k){ if(m[k]!=null && !isObj(m[k])) bkFail(); }); return m; }
-function bkList(x, arrays, maps){
-  if(x==null) return []; if(!Array.isArray(x)) bkFail();
-  return x.filter(function(it){ if(it==null) return false; if(!isObj(it)) bkFail();
-    (arrays||[]).forEach(function(k){ if(it[k]!=null && !Array.isArray(it[k])) bkFail(); });
-    (maps||[]).forEach(function(k){ if(it[k]!=null && !isObj(it[k])) bkFail(); });
-    return true; });
+function bkCheck(v, shape){
+  if(typeof shape==="string" && shape.slice(-1)==="!"){ if(v==null) bkFail(); shape=shape.slice(0,-1); }
+  if(v==null) return;
+  if(typeof shape==="string"){ var t=typeof v; if(shape==="*"){ if(t==="object") bkFail(); } else if(shape.indexOf(t.charAt(0))<0 || (t==="number" && !isFinite(v))) bkFail(); return; }
+  if(Array.isArray(shape)){ if(!Array.isArray(v)) bkFail(); v.forEach(function(x){ if(x==null) bkFail(); bkCheck(x, shape[0]); }); return; }
+  if(!isObj(v)) bkFail();
+  if(shape.$map){ Object.keys(v).forEach(function(k){ if(v[k]==null) bkFail(); bkCheck(v[k], shape.$map); }); return; }
+  Object.keys(shape).forEach(function(k){ bkCheck(v[k], shape[k]); });
 }
 // What a backup may never switch on: these send data off the phone, so each phone decides for itself.
 var SHARE_KEYS=["cloudBackup","aiGrade","shareAppeals","sendErrors"];
 function readBackup(o){
   if(!isObj(o) || o.app!=="clip-review") throw new Error("not");
   if(o.pack && o.pack!==P.id) throw new Error("pack");
-  var man=bkMap(o.manual), n={added:{clips:0,sessions:0,cards:0,reasons:0}, draft:null, live:null}, seen;
+  bkCheck(o, BK_SHAPE);
+  if(o.live && (!Array.isArray(o.live.games) || typeof o.live.start!=="number")) bkFail();   // a session in progress needs both to be shown or ended
+  var man=o.manual||{}, n={added:{clips:0,sessions:0,cards:0,reasons:0}, draft:null, live:null}, seen;
   n.clips=S.clips.slice(); seen={}; n.clips.forEach(function(x){ seen[x.id]=1; });
-  bkList(o.clips,["situation"],["checks"]).forEach(function(c){ if(c.id && !seen[c.id]){ n.clips.push(c); seen[c.id]=1; n.added.clips++; } });
+  (o.clips||[]).forEach(function(c){ if(c.id && !seen[c.id]){ n.clips.push(c); seen[c.id]=1; n.added.clips++; } });
   n.sessions=S.sessions.slice(); seen={}; n.sessions.forEach(function(x){ seen[x.id]=1; });
-  bkList(o.sessions,["games","causes"]).forEach(function(s){ if(s.id && !seen[s.id]){ n.sessions.push(s); seen[s.id]=1; n.added.sessions++; } });
+  (o.sessions||[]).forEach(function(s){ if(s.id && !seen[s.id]){ n.sessions.push(s); seen[s.id]=1; n.added.sessions++; } });
   n.appeals=S.appeals.slice(); seen={}; n.appeals.forEach(function(x){ seen[x.ts+"|"+x.id]=1; });
-  bkList(man.appeals,["points"]).forEach(function(x){ if(!seen[x.ts+"|"+x.id]){ n.appeals.push(Array.isArray(x.points)?x:Object.assign({},x,{points:[]})); seen[x.ts+"|"+x.id]=1; } });
+  (man.appeals||[]).forEach(function(x){ if(!seen[x.ts+"|"+x.id]){ n.appeals.push(Array.isArray(x.points)?x:Object.assign({},x,{points:[]})); seen[x.ts+"|"+x.id]=1; } });
   n.recall=S.recall.slice(); seen={}; n.recall.forEach(function(x){ seen[x.ts+"|"+x.id]=1; });
-  bkList(man.recall).forEach(function(x){ if(!seen[x.ts+"|"+x.id]){ n.recall.push(x); seen[x.ts+"|"+x.id]=1; } });
+  (man.recall||[]).forEach(function(x){ if(!seen[x.ts+"|"+x.id]){ n.recall.push(x); seen[x.ts+"|"+x.id]=1; } });
   n.recall.sort(function(a,b){ return a.ts-b.ts; });
-  if(man.bestStreak!=null && typeof man.bestStreak!=="number") bkFail();
   n.bestStreak=Math.max(S.bestStreak||0, man.bestStreak||0);
-  n.snap=Object.assign({},S.snap); var sn=bkMap(man.snap); Object.keys(sn).forEach(function(d){ if(!n.snap[d]) n.snap[d]=sn[d]; });
-  n.reviews=Object.assign({},S.reviews); var rv=bkMapOf(man.reviews);
-  Object.keys(rv).forEach(function(id){ var mine=n.reviews[id], theirs=rv[id]; if(theirs && (!mine || (theirs.last||"")>(mine.last||""))){ n.reviews[id]=theirs; n.added.cards++; } });
-  if(o.draft!=null){ if(!isObj(o.draft)) bkFail(); if(o.draft.type && !S.draft.type){ n.draft=normDraft(Object.assign({},o.draft)); n.step=(typeof o.draft._step==="number"&&o.draft._step>=0)?Math.min(o.draft._step,LAST):-1; } }
-  if(o.live!=null){ if(!isObj(o.live) || !Array.isArray(o.live.games)) bkFail(); if(!S.live) n.live=o.live; }
-  var orc=bkMap(o.recoil), guns=orc.guns==null?[]:orc.guns, olog=bkList(orc.log), orev=bkMapOf(orc.reviews), obest=bkMap(orc.best);
-  if(!Array.isArray(guns) || guns.some(function(id){ return typeof id!=="string"; })) bkFail();
-  Object.keys(obest).forEach(function(id){ if(typeof obest[id]!=="number") bkFail(); });
-  n.recoil={guns:(S.recoil.guns||[]).slice(), reviews:Object.assign({},S.recoil.reviews), log:(S.recoil.log||[]).slice(), best:Object.assign({},S.recoil.best)};
-  guns.forEach(function(id){ if(n.recoil.guns.indexOf(id)<0) n.recoil.guns.push(id); });
-  Object.keys(orev).forEach(function(id){ var m=n.recoil.reviews[id], th=orev[id]; if(th && (!m || (th.last||"")>(m.last||""))) n.recoil.reviews[id]=th; });
-  seen={}; n.recoil.log.forEach(function(x){ seen[x.ts+"|"+x.id]=1; }); olog.forEach(function(x){ if(!seen[x.ts+"|"+x.id]){ n.recoil.log.push(x); seen[x.ts+"|"+x.id]=1; } });
+  n.snap=Object.assign({},S.snap); var sn=man.snap||{}; Object.keys(sn).forEach(function(d){ if(!n.snap[d]) n.snap[d]=sn[d]; });
+  n.reviews=Object.assign({},S.reviews); var rv=man.reviews||{};
+  Object.keys(rv).forEach(function(id){ var mine=n.reviews[id], theirs=rv[id]; if(!mine || (theirs.last||"")>(mine.last||"")){ n.reviews[id]=theirs; n.added.cards++; } });
+  if(o.draft && o.draft.type && !S.draft.type){ n.draft=normDraft(Object.assign({},o.draft)); n.step=(typeof o.draft._step==="number"&&o.draft._step>=0)?Math.min(o.draft._step,LAST):-1; }
+  if(o.live && !S.live) n.live=o.live;
+  var orc=o.recoil||{}, orev=orc.reviews||{}, obest=orc.best||{};
+  n.recoil=Object.assign({}, S.recoil, {guns:(S.recoil.guns||[]).slice(), reviews:Object.assign({},S.recoil.reviews), log:(S.recoil.log||[]).slice(), best:Object.assign({},S.recoil.best)});
+  (orc.guns||[]).forEach(function(id){ if(n.recoil.guns.indexOf(id)<0) n.recoil.guns.push(id); });
+  Object.keys(orev).forEach(function(id){ var m=n.recoil.reviews[id], th=orev[id]; if(!m || (th.last||"")>(m.last||"")) n.recoil.reviews[id]=th; });
+  seen={}; n.recoil.log.forEach(function(x){ seen[x.ts+"|"+x.id]=1; }); (orc.log||[]).forEach(function(x){ if(!seen[x.ts+"|"+x.id]){ n.recoil.log.push(x); seen[x.ts+"|"+x.id]=1; } });
   n.recoil.log.sort(function(a,b){ return a.ts-b.ts; });
   Object.keys(obest).forEach(function(id){ if(n.recoil.best[id]==null || obest[id]>n.recoil.best[id]) n.recoil.best[id]=obest[id]; });
   // profile
-  var op=o.profile==null?null:bkMap(o.profile), mine=S.profile; n.profile=Object.assign({},mine);
+  var op=o.profile, mine=S.profile; n.profile=Object.assign({},mine);
   if(op){
-    ["mains","banBackups","themeLog"].forEach(function(k){ if(op[k]!=null && !Array.isArray(op[k])) bkFail(); });
-    var oReasons=bkList(op.customReasons), oWrite=bkList(op.writeIns), oDiv=bkMap(op.divSize);
     if(op.setup && !mine.setup){
       // A new phone takes the backup's profile, except the sharing choices: those stay as they are on this phone (off, on a new one).
       Object.assign(n.profile, op);
@@ -2645,32 +2663,81 @@ function readBackup(o){
     } else {
       // Already set up: keep this phone's choices, add what only the backup has.
       var rk={}, cr=(mine.customReasons||[]).slice(); cr.forEach(function(r){ rk[r.k]=1; });
-      oReasons.forEach(function(r){ if(r.k && !rk[r.k]){ cr.push(r); rk[r.k]=1; n.added.reasons++; } });
+      (op.customReasons||[]).forEach(function(r){ if(r.k && !rk[r.k]){ cr.push(r); rk[r.k]=1; n.added.reasons++; } });
       if(n.added.reasons) n.profile.customReasons=cr;
       var wk={}, wi=(mine.writeIns||[]).slice(), wn=0; wi.forEach(function(w){ wk[w.ts+"|"+w.t]=1; });
-      oWrite.forEach(function(w){ if(w.t && !wk[w.ts+"|"+w.t]){ wi.push(w); wk[w.ts+"|"+w.t]=1; wn++; } });
+      (op.writeIns||[]).forEach(function(w){ if(w.t && !wk[w.ts+"|"+w.t]){ wi.push(w); wk[w.ts+"|"+w.t]=1; wn++; } });
       if(wn) n.profile.writeIns=wi;
-      var dv=Object.assign({},mine.divSize), dn=0; Object.keys(oDiv).forEach(function(r){ if(dv[r]==null && oDiv[r]!=null){ dv[r]=oDiv[r]; dn++; } });
+      var dv=Object.assign({},mine.divSize), dn=0, od=op.divSize||{}; Object.keys(od).forEach(function(r){ if(dv[r]==null){ dv[r]=od[r]; dn++; } });
       if(dn) n.profile.divSize=dv;
       ["retention","sessionCap","bedClip","rankSystem","goalRank","banBackups","rotate","sessMode","drill","weekGoal"].forEach(function(k){ if(mine[k]==null && op[k]!=null) n.profile[k]=op[k]; });
     }
   }
   return n;
 }
-function applyBackup(n){
-  S.clips=n.clips; S.sessions=n.sessions; S.appeals=n.appeals; S.recall=n.recall; S.bestStreak=n.bestStreak; S.snap=n.snap; S.reviews=n.reviews;
-  S.recoil.guns=n.recoil.guns; S.recoil.reviews=n.recoil.reviews; S.recoil.log=n.recoil.log; S.recoil.best=n.recoil.best;
-  S.profile=n.profile;
-  if(n.draft){ S.draft=n.draft; S.step=n.step; lset(K.draft,S.draft); }
-  if(n.live){ S.live=n.live; saveLive(); }
-  saveRecoil(); saveClips(); saveDebrief(); saveManual(); saveProfile();
+var BK_PART={}; BK_PART[K.profile]="your profile and settings"; BK_PART[K.manual]="card history and answers"; BK_PART[K.debrief]="ranked sessions";
+BK_PART[K.clips]="clip reviews"; BK_PART[K.recoil]="recoil practice"; BK_PART[K.draft]="your unfinished clip review"; BK_PART[PFX+"_live_v1"]="the ranked session in progress";
+BK_PART[K.cloud]="the online backup link"; BK_PART[K.install]="the online backup link";
+// Reads the app's data back from storage, for when a failed restore couldn't put everything back as it was.
+function reloadState(){
+  var m=lget(K.manual)||{};
+  S.profile=Object.assign({setup:false, rank:"", mains:[], newPerDay:3}, lget(K.profile)||{}); profileSaved=JSON.stringify(S.profile);
+  S.reviews=m.reviews||{}; S.recall=m.recall||[]; S.appeals=m.appeals||[]; S.bestStreak=m.bestStreak||0; S.snap=m.snap||{};
+  S.sessions=(lget(K.debrief)||{}).sessions||[]; S.clips=(lget(K.clips)||{}).clips||[];
+  S.draft=normDraft(lget(K.draft)); S.step=(typeof S.draft._step==="number"&&S.draft._step>=0)?Math.min(S.draft._step,LAST):-1;
+  S.live=lget(PFX+"_live_v1"); var rc=Object.assign({guns:[], reviews:{}, log:[], best:{}}, lget(K.recoil)||{});
+  Object.keys(S.recoil).forEach(function(k){ delete S.recoil[k]; }); Object.assign(S.recoil, rc);
 }
-// Used by both "Restore from file" and restore by code. Returns false, with nothing changed, when the backup is refused.
-function restoreObject(o){
+// Saves every part of a restore, or none of it. Returns the list of parts that ended up changed when it fails
+// (empty when everything was put back as it was), or null when it worked.
+function bkCommit(writes){
+  var before={}, done=[], failed=null;
+  writes.forEach(function(w){ try{ before[w[0]]=localStorage.getItem(w[0]); }catch(e){ before[w[0]]=undefined; } });
+  writes.forEach(function(w){
+    if(failed) return;
+    var text=JSON.stringify(w[1]); if(text===before[w[0]]) return;
+    try{ localStorage.setItem(w[0], text); done.push(w[0]); }catch(e){ failed=(e&&(e.name||e.message))||"storage error"; }
+  });
+  if(!failed) return null;
+  var putBack=true;
+  done.forEach(function(k){ try{ if(before[k]==null) localStorage.removeItem(k); else localStorage.setItem(k, before[k]); }catch(e){ putBack=false; } });
+  reportError("Restore couldn't be saved: "+failed+(putBack?"":" (and couldn't be undone)"));
+  if(putBack) return [];
+  reloadState();
+  var parts=[]; done.forEach(function(k){ var now; try{ now=localStorage.getItem(k); }catch(e){} if(now!==before[k] && parts.indexOf(BK_PART[k])<0) parts.push(BK_PART[k]); });
+  return parts;
+}
+function showRestoreFail(parts){
+  var el=document.getElementById("err"); clear(el);
+  if(parts.length) el.appendChild(h("p",null,h("b",null,"Only part of the backup was saved: "+parts.join(", ")+". "),"This phone's storage is full, or the browser is blocking it, so the rest couldn't be saved."));
+  else el.appendChild(h("p",null,h("b",null,"Nothing was restored. "),"This phone's storage is full, or the browser is blocking it, so the backup couldn't be saved. Everything on this phone is as it was."));
+  el.appendChild(h("p",null,"Free up some space on your phone (or check that the browser allows this site to store data), then restore the same backup again."+(parts.length?" It only adds what's missing.":"")));
+  el.appendChild(h("button",{type:"button",class:"ghost",onclick:function(){ el.hidden=true; }},"Dismiss"));
+  el.hidden=false; window.scrollTo(0,0);
+}
+// Used by "Restore from file" and by restore by code. `link` (restore by code only) also links this phone to that
+// online backup, in the same all-or-nothing save. Returns false, with nothing changed, when the restore is refused
+// or can't be saved.
+function restoreObject(o, link){
   var n;
   try{ n=readBackup(o); }
   catch(e){ var why=e&&e.message; toast(why==="pack"?"That backup is for a different game. Nothing was changed.":why==="not"?"That isn't a Clip Review backup. Nothing was changed.":"That backup is damaged, so nothing was restored."); return false; }
-  applyBackup(n);
+  if(link) n.profile.cloudBackup=true;
+  var writes=[[K.profile,n.profile], [K.manual,{reviews:n.reviews, recall:n.recall, snap:n.snap, appeals:n.appeals, bestStreak:n.bestStreak}], [K.debrief,{sessions:n.sessions}], [K.clips,{clips:n.clips}], [K.recoil,n.recoil]];
+  if(n.draft) writes.push([K.draft,n.draft]);
+  if(n.live) writes.push([PFX+"_live_v1",n.live]);
+  if(link){
+    // A new phone now matches the online copy. A phone that already had its own history has more than the copy does.
+    writes.push([K.cloud, Object.assign(cloudState(), {key:link.key, last:Math.min(Date.parse(link.saved)||Date.now(), Date.now()), dirty:S.profile.setup===true, err:null})]);
+    writes.push([K.install, link.install]);
+  }
+  var failed=bkCommit(writes);
+  if(failed){ S.settings=false; safeRender(); showRestoreFail(failed); return false; }
+  S.clips=n.clips; S.sessions=n.sessions; S.appeals=n.appeals; S.recall=n.recall; S.bestStreak=n.bestStreak; S.snap=n.snap; S.reviews=n.reviews;
+  Object.assign(S.recoil, n.recoil); S.profile=n.profile; profileSaved=JSON.stringify(S.profile);
+  if(n.draft){ S.draft=n.draft; S.step=n.step; }
+  if(n.live) S.live=n.live;
+  if(link) cloudPlan(CLOUD_QUIET); else cloudTouch();
   S.settings=false; safeRender(); window.scrollTo(0,0);
   var added=n.added, parts=[]; if(added.cards) parts.push(added.cards+" card"+(added.cards===1?"":"s")); if(added.sessions) parts.push(added.sessions+" session"+(added.sessions===1?"":"s")); if(added.clips) parts.push(added.clips+" clip review"+(added.clips===1?"":"s")); if(added.reasons) parts.push(added.reasons+" custom reason"+(added.reasons===1?"":"s")); if(n.draft) parts.push("your unfinished review");
   toast(parts.length?"Restored "+parts.join(", ")+".":"Nothing new in that backup.");

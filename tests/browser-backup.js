@@ -50,7 +50,7 @@ let browser, url;
 async function phone(seed) {
   const ctx = await browser.newContext({ viewport: { width: 412, height: 915 }, serviceWorkers: "block" });
   const page = await ctx.newPage();
-  const ph = { page, ctx, errors: [], saves: [], restores: 0, outside: [], slow: 0, fail: 0, online: null };
+  const ph = { page, ctx, errors: [], saves: [], restores: 0, outside: [], reports: [], slow: 0, fail: 0, online: null };
   page.on("pageerror", (e) => ph.errors.push(String(e)));
   await page.clock.install({ time: new Date(NOW) });
   if (seed) await page.addInitScript((s) => { if (!localStorage.getItem("apex_profile_v1")) for (const k in s) localStorage.setItem(k, JSON.stringify(s[k])); }, seed);
@@ -68,7 +68,10 @@ async function phone(seed) {
   });
   // Anything else that tries to leave the phone is recorded, and must stay empty.
   await page.route("**/functions/v1/grade", (route) => { ph.outside.push("grade"); return route.abort(); });
-  await page.route("**/rest/v1/**", (route) => { ph.outside.push(route.request().url()); return route.fulfill({ status: 201, body: "" }); });
+  await page.route("**/rest/v1/**", (route) => {
+    if (route.request().url().endsWith("/client_errors")) ph.reports.push(JSON.parse(route.request().postData())); else ph.outside.push(route.request().url());
+    return route.fulfill({ status: 201, body: "" });
+  });
   await page.goto(url);
   await page.waitForSelector(seed ? "text=This week" : "text=Welcome to Clip Review");
   return ph;
@@ -94,7 +97,46 @@ const restoreFile = (ph, contents) => toastAfter(ph, () => ph.page.setInputFiles
 const openSettings = async (ph) => { await ph.page.click("#gear"); await ph.page.waitForSelector("text=Online backup"); };
 const backUpNow = (ph) => ph.page.click("button:has-text('Back up now')");
 const cloud = (ph) => ls(ph, "apex_cloud");
-const done = async (ph) => { assert.deepStrictEqual(ph.errors, [], "no page errors"); assert.deepStrictEqual(ph.outside, [], "nothing else left the phone"); await ph.ctx.close(); };
+// The app's red "Something on this page broke" box. A screen that fails to draw shows it without a page error.
+const errBox = (ph) => ph.page.evaluate(() => { const e = document.getElementById("err"); return e.hidden ? "" : e.textContent; });
+const done = async (ph) => {
+  assert.deepStrictEqual(ph.errors, [], "no page errors");
+  assert.strictEqual(await errBox(ph), "", "no error box on screen");
+  assert.deepStrictEqual(ph.outside, [], "nothing else left the phone");
+  assert.deepStrictEqual(ph.reports, [], "no crash reports");
+  await ph.ctx.close();
+};
+// Reopens the app and opens every screen, then checks nothing broke.
+async function visitAll(ph, label) {
+  const p = ph.page;
+  await p.reload(); await p.waitForSelector("text=This week");
+  const sub = (t) => p.locator("[role=tab]", { hasText: t }).first().click();
+  await p.click("[data-tab=manual]"); for (const t of ["Library", "Recoil", "Today"]) await sub(t);
+  await p.click("[data-tab=debrief]");
+  await p.click("[data-tab=clips]"); for (const t of ["Patterns", "Questions", "Log", "Review"]) await sub(t);
+  await p.click("[data-tab=maps]");
+  await p.click("#proofbtn"); await p.click("#gear"); await p.waitForSelector("text=Online backup");
+  assert.strictEqual(await errBox(ph), "", (label || "") + ": a screen broke after reload");
+  assert.deepStrictEqual(ph.errors, [], (label || "") + ": page errors after reload");
+}
+// Makes this phone's storage refuse writes, like a full phone. mode: {key} refuses that key; {after:n} lets n writes
+// through and then refuses every write, including any attempt to put things back.
+const breakStorage = (ph, mode) => ph.page.evaluate((m) => {
+  const real = Storage.prototype.setItem; let n = 0; window.__realSetItem = real;
+  Storage.prototype.setItem = function (k, v) {
+    if ((m.key && k === m.key) || (m.after != null && n >= m.after)) throw new DOMException("The quota has been exceeded.", "QuotaExceededError");
+    n++; return real.call(this, k, v);
+  };
+}, mode);
+// A restore that can't be saved sends a crash report (on unless turned off): the error name, nothing typed, nothing from the backup.
+async function checkReports(ph) {
+  await until("the crash report", async () => ph.reports.length > 0);
+  assert.ok(ph.reports.some((r) => /^Restore couldn't be saved: QuotaExceededError/.test(r.message)), JSON.stringify(ph.reports.map((r) => r.message)));
+  const sent = JSON.stringify(ph.reports);
+  ["made-up", "Gold II", "x_camped", "Camped too long", "s-file", "c-file"].forEach((w) => assert.ok(!sent.includes(w), "crash report includes backup content: " + w));
+  ph.reports = [];
+}
+const fixStorage = (ph) => ph.page.evaluate(() => { if (window.__realSetItem) Storage.prototype.setItem = window.__realSetItem; });
 
 const tests = [];
 const test = (name, fn) => tests.push([name, fn]);
@@ -118,6 +160,10 @@ test("file restore: junk, wrong-game and damaged files are refused and change no
     ["a clip with a broken checklist", { app: "clip-review", clips: [Object.assign(clip("c-junk"), { situation: "oops" })] }, /damaged/],
     ["a session with broken games", { app: "clip-review", sessions: [Object.assign(session("s-junk"), { games: "oops" })] }, /damaged/],
     ["a broken card schedule", { app: "clip-review", clips: [clip("c-junk")], manual: { reviews: { "4.1": "oops" } } }, /damaged/],
+    ["a card schedule with no due date", { app: "clip-review", clips: [clip("c-junk")], manual: { reviews: { "4.1": { last: "2026-11-20" } } } }, /damaged/],
+    ["a recoil schedule with no due date", { app: "clip-review", clips: [clip("c-junk")], recoil: { reviews: { r301: {} } } }, /damaged/],
+    ["a session with a missing game", { app: "clip-review", sessions: [Object.assign(session("s-junk"), { games: [null] })] }, /damaged/],
+    ["a session in progress with a missing game", { app: "clip-review", live: { start: 1, games: [null], pend: {} } }, /damaged/],
     ["a broken streak", { app: "clip-review", clips: [clip("c-junk")], manual: { bestStreak: "lots" } }, /damaged/],
     ["a broken live session", { app: "clip-review", clips: [clip("c-junk")], live: { id: "s1" } }, /damaged/],
     ["a broken draft", { app: "clip-review", clips: [clip("c-junk")], draft: "oops" }, /damaged/],
@@ -195,6 +241,137 @@ test("file restore on a set-up phone: its own choices win, both ways", async () 
   await done(off);
 });
 
+// A backup with every kind of record the app saves, each part filled in the way the app fills it.
+const T0 = Date.parse("2026-11-20T10:00:00.000Z");
+const GAME = { exec: "some", end: "landapart", why: null, place: 7, kills: 2, lobby: "open", drill: "3.3", drillTried: true, miss: ["dropnear"], clip: true, clipDone: false, ts: T0 };
+const fullBackup = () => ({
+  app: "clip-review", pack: "apex", version: 2, exported: new Date(NOW).toISOString(),
+  profile: { setup: true, rank: "Gold II", mains: ["Ash"], newPerDay: 2, retention: 0.9, sessionCap: 15, bedClip: 3, rankSystem: "s31", goalRank: "Platinum IV", banBackups: ["Wraith"], rotate: 3, sessMode: "one",
+    drill: { id: "3.3", title: "Stay close", text: "Drill text", date: "2026-11-20" }, weekGoal: 4, theme: { id: "team", start: "2026-11-15", base: 0.4, why: "Most deaths", src: "auto" },
+    themeLog: [{ id: "edge", start: "2026-11-01", end: "2026-11-15", base: 0.5, after: 0.3, games: 12, done: true }], customReasons: [{ k: "x_camped", label: "Camped too long", mod: "5", added: "2026-11-20" }],
+    writeIns: [{ t: "got sniped", ts: T0, src: "debrief", st: "open" }], divSize: { "Gold II": 750 } },
+  manual: { reviews: { "4.1": review }, recall: [{ ts: T0, d: "2026-11-20", id: "4.1", n: 3, t: 3, g: "got", ap: false, k: "due", dn: 1, dt: 2, f: false, by: "k", a: "a made-up answer" }],
+    snap: { "2026-11-20": { own: 1, solid: 2, started: 5 } }, appeals: [{ ts: T0, d: "2026-11-20", id: "4.1", points: ["Cover"], note: "I said it", answer: "made up", from: "shaky", to: "got", full: false, by: "kw", sent: false }], bestStreak: 3 },
+  sessions: [{ id: "s-full", date: "2026-11-20T10:00:00.000Z", theme: "team", mode: "one", focusId: null, focus: "Stay connected", mod: "", exec: "some", causes: ["landapart"], place: 7, rp: 35, startRp: 100, endRp: 135,
+    startRank: "Gold II", startSize: 750, endRank: "Gold II", endSize: 750, rpKnown: true, note: "ok", games: [GAME], mins: 40, pregame: true, drill: { ids: ["3.3"], games: 1, tried: 1 } }],
+  live: { id: "s-live", start: T0, mode: "one", theme: "team", focusId: null, focus: "Stay connected", mod: "", startRp: 135, startRank: "Gold II", startSize: 750, games: [GAME],
+    pend: { exec: null, end: null, place: "", why: null, lobby: null, kills: "" }, drills: ["3.3"], drillIdx: 0, drillStart: 0, rotate: 0, drillId: "3.3", pregame: false },
+  clips: [{ id: "c-full", created: T0, date: "2026-11-20", type: "death", map: "Olympus", legend: "Ash", label: "made-up clip", situation: ["rotating"], starter: "them", plan: "rotate", gut: "late", when: "5to30",
+    lastGood: "before the ridge", checks: { droptrack: "n" }, cause: "landapart", why: "", kind: "decision", habit: null, theme: "team", savedBy: "team", themeHit: "y", fix: "stay close", rehearsed: true,
+    question: "why?", answer: "", qDone: false, fromGame: { sid: "s-full", i: 0 } }],
+  draft: { type: "death", map: "Olympus", legend: "", label: "half done", situation: ["looting"], starter: null, plan: null, gut: "", when: null, lastGood: "", checks: {}, cause: null, why: "", kind: null,
+    habit: null, themeHit: null, savedBy: null, fix: "", rehearsed: false, question: "", date: "2026-11-21", fromGame: null, _step: 1, _updated: T0 },
+  recoil: { guns: ["r301"], reviews: { r301: review }, log: [{ ts: T0, d: "2026-11-20", id: "r301", kind: "draw", s: 80, g: "got", sched: true }, { ts: T0 + 1, d: "2026-11-20", id: "r301", kind: "game", hit: 20, n: 28, guide: false, range: "close" }], best: { r301: 71 } },
+});
+
+test("file restore: a backup with every kind of record restores, and every screen opens after reload", async () => {
+  const fresh = await phone(null);
+  assert.match(await restoreFile(fresh, fullBackup()), /^Restored 1 card, 1 session, 1 clip review, your unfinished review\.$/);
+  await visitAll(fresh, "new phone");
+  await done(fresh);
+  const setUp = await phone(phoneData());
+  assert.match(await restoreFile(setUp, fullBackup()), /^Restored /);
+  assert.strictEqual((await ls(setUp, "apex_live_v1")).id, "s-live", "the session in progress came across");
+  await visitAll(setUp, "set-up phone");
+  await done(setUp);
+});
+
+test("file restore: records with only the fields old versions saved still restore, and every screen opens", async () => {
+  // Older versions saved fewer fields. The least a record has had: an id where the app needs one to merge.
+  const ph = await phone(phoneData());
+  const bare = { app: "clip-review", profile: { setup: true }, manual: { reviews: { "4.1": { due: "2026-11-21" } }, recall: [{}], snap: { "2026-11-19": {} }, appeals: [{}] },
+    sessions: [{ id: "s-bare" }, { id: "s-bare-games", games: [{}] }], live: { start: T0, games: [{}] }, clips: [{ id: "c-bare" }], draft: { type: "death" },
+    recoil: { guns: ["r301"], reviews: { r301: { due: "2026-11-21" } }, log: [{}], best: {} } };
+  assert.match(await restoreFile(ph, bare), /^Restored /);
+  await visitAll(ph, "bare records");
+  await done(ph);
+});
+
+test("file restore: each kind of damage, anywhere in the backup, is refused and changes nothing (or does no harm)", async () => {
+  const base = fullBackup();
+  const mutations = [];
+  (function walk(v, at) {
+    const set = (val) => { const o = JSON.parse(JSON.stringify(base)); let x = o; for (let i = 0; i < at.length - 1; i++) x = x[at[i]]; x[at[at.length - 1]] = val; return o; };
+    if (at.length) {
+      const name = at.join(".");
+      if (Array.isArray(v)) { mutations.push([name + ": a missing entry", set([null].concat(v))]); mutations.push([name + ": text instead of a list", set("x")]); mutations.push([name + ": a record instead of a list", set({})]); }
+      else if (v && typeof v === "object") {
+        mutations.push([name + ": text instead of a record", set("x")]); mutations.push([name + ": a list instead of a record", set([])]); mutations.push([name + ": a number instead of a record", set(5)]);
+        if (/^(manual\.reviews|manual\.snap|clips\.0\.checks|profile\.divSize|recoil\.reviews|recoil\.best)$/.test(name)) mutations.push([name + ": an empty entry", set(Object.assign({ zz: null }, v))]);
+      }
+      else if (typeof v === "string") { mutations.push([name + ": a number instead of text", set(7)]); mutations.push([name + ": a record instead of text", set({})]); }
+      else if (typeof v === "number") { mutations.push([name + ": text instead of a number", set("7")]); mutations.push([name + ": a list instead of a number", set([])]); }
+      else if (typeof v === "boolean") { mutations.push([name + ": text instead of yes/no", set("yes")]); mutations.push([name + ": a record instead of yes/no", set({})]); }
+    }
+    if (Array.isArray(v)) { if (v.length) walk(v[0], at.concat(0)); }
+    else if (v && typeof v === "object") Object.keys(v).forEach((k) => { if (!(at.length === 0 && /^(app|pack|version|exported)$/.test(k))) walk(v[k], at.concat(k)); });
+  })(base, []);
+  const ph = await phone(phoneData());
+  assert.strictEqual(await restoreFile(ph, { app: "clip-review" }), "Nothing new in that backup.");
+  const before = await stored(ph);
+  const accepted = [];
+  for (const [name, file] of mutations) {
+    const said = await restoreFile(ph, file);
+    if (/damaged, so nothing was restored/.test(said)) { assert.deepStrictEqual(await stored(ph), before, name + ": refused, but storage changed"); continue; }
+    // Accepted: only fine if the app still works with it. Checked on a phone of its own.
+    accepted.push(name);
+    const other = await phone(phoneData());
+    assert.match(await restoreFile(other, file), /^(Restored|Nothing new)/, name);
+    await visitAll(other, name);
+    await done(other);
+    await ph.page.evaluate((s) => { for (const k in s) { if (s[k] == null) localStorage.removeItem(k); else localStorage.setItem(k, JSON.stringify(s[k])); } }, before);
+    await ph.page.reload(); await ph.page.waitForSelector("text=This week");
+  }
+  console.log("    " + mutations.length + " damaged files: " + (mutations.length - accepted.length) + " refused with nothing changed, " + accepted.length + " accepted and every screen still opens" + (accepted.length ? " (" + accepted.join("; ") + ")" : ""));
+  assert.ok(mutations.length > 300, "the damage list covers the whole backup");
+  await done(ph);
+});
+
+// ---------------------------------------------------------------- a phone that can't save
+test("file restore on a full phone: nothing is saved, the app says so, and none of it slips in later", async () => {
+  for (const key of ["apex_manual_v1", "apex_recoil_v1"]) {   // the second is the last part saved, so the earlier parts must be put back
+    const ph = await phone(phoneData());
+    assert.strictEqual(await restoreFile(ph, { app: "clip-review" }), "Nothing new in that backup.");
+    const before = await stored(ph);
+    await breakStorage(ph, { key });
+    await ph.page.setInputFiles("input[type=file]", { name: "backup.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(backupFile())) });
+    await until("the failure message", async () => /Nothing was restored/.test(await errBox(ph)));
+    assert.match(await errBox(ph), /storage is full.*Everything on this phone is as it was/s, key);
+    assert.doesNotMatch(await ph.page.evaluate(() => document.getElementById("toast").textContent), /Restored/, key + ": no success message");
+    assert.deepStrictEqual(await stored(ph), before, key + ": storage unchanged");
+    await ph.page.click("#err button:has-text('Dismiss')");
+    await fixStorage(ph);
+    await checkReports(ph);
+    // The app didn't keep the backup in memory either: the next restore adds only its own new clip and session.
+    assert.strictEqual(await restoreFile(ph, { app: "clip-review", clips: [clip("c-later")], sessions: [session("s-later")] }), "Restored 1 session, 1 clip review.");
+    const s = await stored(ph);
+    assert.deepStrictEqual(s.apex_clip_review_v1.clips.map((c) => c.id), ["c-phone", "c-later"], key);
+    assert.deepStrictEqual(s.apex_debrief_v1.sessions.map((x) => x.id), ["s-phone", "s-later"], key);
+    assert.deepStrictEqual(Object.keys(s.apex_manual_v1.reviews), ["3.1"], key + ": the failed backup's card history didn't come in");
+    assert.strictEqual(s.apex_profile_v1.rank, "Silver I");
+    await done(ph);
+  }
+});
+
+test("file restore when the phone fills up part way and can't even undo: it says exactly what was saved, and still works", async () => {
+  const ph = await phone(phoneData());
+  assert.strictEqual(await restoreFile(ph, { app: "clip-review" }), "Nothing new in that backup.");
+  const before = await stored(ph);
+  await breakStorage(ph, { after: 1 });   // the first part saves, then nothing can be written, including putting it back
+  await ph.page.setInputFiles("input[type=file]", { name: "backup.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(backupFile())) });
+  await until("the failure message", async () => /Only part of the backup was saved/.test(await errBox(ph)));
+  const after = await stored(ph), changed = Object.keys(after).filter((k) => JSON.stringify(after[k]) !== JSON.stringify(before[k]));
+  assert.deepStrictEqual(changed, ["apex_profile_v1"], "only the first part was saved");
+  assert.match(await errBox(ph), /Only part of the backup was saved: your profile and settings\./);
+  assert.match(await errBox(ph), /restore the same backup again\. It only adds what's missing/);
+  await fixStorage(ph);
+  await ph.page.click("#err button:has-text('Dismiss')");
+  await checkReports(ph);
+  await visitAll(ph, "after a part-saved restore");
+  assert.strictEqual(await restoreFile(ph, backupFile()), "Restored 1 card, 1 session, 1 clip review.", "restoring again adds the rest");
+  await done(ph);
+});
+
 // ---------------------------------------------------------------- restore by code
 test("restore by code on a new phone: explains the link, asks, then links without switching on other sharing", async () => {
   const ph = await phone(null); ph.online = backupFile();
@@ -215,10 +392,15 @@ test("restore by code on a new phone: explains the link, asks, then links withou
   await ph.page.waitForSelector("text=This week");
   assert.deepStrictEqual(await sharing(ph), { cloudBackup: true, aiGrade: undefined, shareAppeals: undefined, sendErrors: undefined }, "linked for online backup; Claude grading and appeal sharing stay off");
   const c = await cloud(ph);
-  assert.deepStrictEqual([await ls(ph, "apex_install_id"), c.key, c.dirty], [CODE_ID, CODE_KEY, false], "the phone now backs up under that code and matches the online copy");
+  assert.deepStrictEqual([await ls(ph, "apex_install_id"), c.key], [CODE_ID, CODE_KEY], "the phone now backs up under that code");
   assert.strictEqual((await ls(ph, "apex_debrief_v1")).sessions.length, 1);
+  // Opening the restored app adds today's progress snapshot, which the online copy doesn't have: one upload, to that code.
   await ahead(ph, 30 * MIN);
-  assert.strictEqual(ph.saves.length, 0, "nothing to upload until something changes");
+  await until("the phone to be backed up", async () => (await cloud(ph)).dirty === false);
+  assert.ok(ph.saves.length <= 1, "at most one upload");
+  ph.saves.forEach((s) => assert.deepStrictEqual([s.install_id, s.key, s.data.sessions.length], [CODE_ID, CODE_KEY, 1]));
+  await ahead(ph, 30 * MIN);
+  assert.ok(ph.saves.length <= 1, "then nothing until something changes");
   await done(ph);
 });
 
@@ -257,6 +439,30 @@ test("restore by code: a damaged online copy is refused and the phone is not lin
   await until("the not-found message", () => wrong.page.evaluate(() => /No backup found for that code/.test(document.getElementById("toast").textContent)));
   assert.strictEqual((await sharing(wrong)).cloudBackup, undefined, "a code with no backup behind it links nothing");
   await done(ph); await done(wrong);
+});
+
+test("restore by code on a full phone: nothing is restored and the phone is not linked", async () => {
+  for (const key of ["apex_manual_v1", "apex_install_id"]) {   // the second is the very last thing saved: the link itself
+    const ph = await phone(phoneData()); ph.online = backupFile();
+    assert.strictEqual(await restoreFile(ph, { app: "clip-review" }), "Nothing new in that backup.");
+    const before = await stored(ph), cloudBefore = await cloud(ph);
+    await openSettings(ph);
+    await ph.page.fill("#restore-code", CODE);
+    await ph.page.click("section:has(h2:text('Online backup')) button:text-is('Restore')");
+    await breakStorage(ph, { key });
+    await ph.page.click("button:has-text('Link and restore')");
+    await until("the failure message", async () => /Nothing was restored/.test(await errBox(ph)));
+    assert.deepStrictEqual(await stored(ph), before, key + ": storage unchanged");
+    assert.notStrictEqual(await ls(ph, "apex_install_id"), CODE_ID, key + ": not linked to that code");
+    assert.deepStrictEqual(await cloud(ph), cloudBefore, key + ": no restore code taken over");
+    await fixStorage(ph);
+    await ph.page.click("#err button:has-text('Dismiss')");
+    await checkReports(ph);
+    await ahead(ph, 30 * MIN);
+    assert.strictEqual(ph.saves.length, 0, key + ": no online backup started");
+    assert.strictEqual((await sharing(ph)).cloudBackup, undefined);
+    await done(ph);
+  }
 });
 
 // ---------------------------------------------------------------- online backup timing
