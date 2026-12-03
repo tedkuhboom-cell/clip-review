@@ -2,19 +2,24 @@
 # Each line comes from a real answer that said the point in other words; the answers are in tests/grader-cases.txt.
 # Same format as tools/phrasings-2026-11-17.txt. Applied by tools/apply-phrasings.js.
 # Appeals NOT accepted (the answer didn't say the point): 0.1b k0 "set up first" (that is point 2 of the same card),
-# 9.10 k3 (backing up is distance, not movement), 8.4 d1, 6.5 d0, 6.5 d1, 0.1b d0.
+# 9.10 k3 (backing up is distance, not movement), 8.4 d1, 6.5 d0, 6.5 d1, 0.1b d0. After review also 8.4 k1 ("every loss
+# equals losing 1 shield" leaves out that only a loss that would demote you spends one) and the 6.10 bonus (a quick
+# bad choice beating a slow good one is about speed; the bonus is about committing fully instead of halfway).
+#
+# Tightened after review (2026-12-03): the first list (57 phrasings) let wrong answers through, often a right answer
+# to one half of a card earning the other half ("over time" matched "overshoot every time"). Each phrasing below keeps
+# the words from the real answer that wrong answers in the review didn't share (who acts, what they do). Matching ignores
+# word order and needs the words within 10 of each other, so a phrasing can't tell "do X" from "don't do X".
 
-4.7 k1 + into nothing; so i can heal
-0.1b k1 + evo first; attachments first; loot first; resources faster; gathering info
-6.10 d0 + bad choice; bad decision; bad call; wrong choice; wrong decision; better than a good; better than the right
-8.4 k1 + every loss; per loss; losing 1; losing one; lose 1
-9.6 k1 + in the ground; switch your strafe; switch my strafe; switch strafe; change your strafe
-4.2 k1 + same space; same place; guessing
-9.3 k0 + in the target; eyes target; eyes enemy; eyes opponent
-4.14 k1 + dont stop; get better; gets better; over time
-4.5 k0 + have to flick; flick to them; prepare for them; swing out
-6.4 k1 + naming; calm your nerves; calm my nerves; calms
-3.2 k0 + cost is the game; costs the game; cost you the game; costs you the game
-3.2 k1 + stabiliz; stabilis
-2.5 k2 + someone who is opening; who is opening; take them from; take it from; trying to breach
-9.2 k1 + the instant; instant you move; instant i move
+4.7 k1 + enemy push into nothing; they push into nothing
+0.1b k1 + father team
+9.6 k1 + stay in the ground
+4.2 k1 + never peek same space twice; never peek same place twice; dont peek same space twice; dont peek same place twice; opponent guessing; enemy guessing; them guessing
+9.3 k0 + eyes in the target
+4.14 k1 + dont stop fixing placement
+4.5 k0 + prepare for them to swing
+6.4 k1 + naming calm; naming it helps
+3.2 k0 + cost is the game for you
+3.2 k1 + reposition stabiliz; reposition stabilis
+2.5 k2 + from someone who is opening; kill someone trying to breach
+9.2 k1 + aim right instant; aim left instant
