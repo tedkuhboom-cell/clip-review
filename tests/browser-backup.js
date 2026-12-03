@@ -164,7 +164,9 @@ test("file restore: junk, wrong-game and damaged files are refused and change no
     ["a recoil schedule with no due date", { app: "clip-review", clips: [clip("c-junk")], recoil: { reviews: { r301: {} } } }, /damaged/],
     ["a session with a missing game", { app: "clip-review", sessions: [Object.assign(session("s-junk"), { games: [null] })] }, /damaged/],
     ["a session in progress with a missing game", { app: "clip-review", live: { start: 1, games: [null], pend: {} } }, /damaged/],
-    ["a broken streak", { app: "clip-review", clips: [clip("c-junk")], manual: { bestStreak: "lots" } }, /damaged/],
+    ["a theme with no start date", { app: "clip-review", clips: [clip("c-junk")], profile: { setup: true, theme: { id: "team", src: "data" } } }, /damaged/],
+    ["an earlier theme with no end date", { app: "clip-review", clips: [clip("c-junk")], profile: { setup: true, themeLog: [{ id: "edge", start: "2026-11-01" }] } }, /damaged/],
+    ["a broken streak",{ app: "clip-review", clips: [clip("c-junk")], manual: { bestStreak: "lots" } }, /damaged/],
     ["a broken live session", { app: "clip-review", clips: [clip("c-junk")], live: { id: "s1" } }, /damaged/],
     ["a broken draft", { app: "clip-review", clips: [clip("c-junk")], draft: "oops" }, /damaged/],
     ["sharing switched on, then broken data", { app: "clip-review", profile: { setup: true, aiGrade: true, cloudBackup: true }, sessions: "oops" }, /damaged/],
@@ -177,6 +179,39 @@ test("file restore: junk, wrong-game and damaged files are refused and change no
   assert.strictEqual(await restoreFile(ph, { app: "clip-review" }), "Nothing new in that backup.");
   assert.deepStrictEqual(await stored(ph), before, "a later save doesn't bring in parts of a refused file");
   await ph.page.click("[data-tab=clips]"); await ph.page.click("[data-tab=debrief]");
+  await done(ph);
+});
+
+// Every version of the app has saved the theme as {id, start, ...} with start = the day it was picked (2026-11-20),
+// and each earlier theme in themeLog with both its start and end day. Without them the theme screens break.
+test("file restore on a new phone: a theme with no start date is refused, nothing is saved, and the app still opens", async () => {
+  const all = (ph) => ph.page.evaluate(() => Object.fromEntries(Object.keys(localStorage).sort().map((k) => [k, localStorage.getItem(k)])));
+  const withProfile = (p) => Object.assign(backupFile(), { profile: Object.assign(backupFile().profile, p) });
+  const log = (x) => [Object.assign({ id: "edge", start: "2026-11-01", end: "2026-11-15", base: 0.5, after: 0.3, games: 12, done: true }, x)];
+  const refused = [
+    ["a known theme with no start date", { theme: { id: "team", base: 0.4, why: "Most deaths", src: "data" } }],
+    ["a known theme whose start date is empty", { theme: { id: "team", start: null, src: "data" } }],
+    ["a known theme whose start isn't a date", { theme: { id: "team", start: "last week", src: "data" } }],
+    ["an unknown theme with no start date", { theme: { id: "no-such-theme", src: "data" } }],
+    ["an earlier theme with no start date", { theme: { id: "team", start: "2026-11-15" }, themeLog: log({ start: undefined }) }],
+    ["an earlier theme with no end date", { theme: { id: "team", start: "2026-11-15" }, themeLog: log({ end: undefined }) }],
+  ];
+  for (const [name, p] of refused) {
+    const ph = await phone(null);
+    const before = await all(ph);
+    assert.match(await restoreFile(ph, withProfile(p)), /damaged, so nothing was restored/, name);
+    assert.deepStrictEqual(await all(ph), before, name + ": storage unchanged");
+    await ph.page.reload(); await ph.page.waitForSelector("text=Welcome to Clip Review");
+    assert.deepStrictEqual(await all(ph), before, name + ": still unchanged after reopening");
+    assert.strictEqual(await errBox(ph), "", name + ": opens after reload");
+    await done(ph);
+  }
+  // The same backup with the start date in place restores, and the theme screens work.
+  const ph = await phone(null);
+  assert.match(await restoreFile(ph, withProfile({ theme: { id: "team", start: "2026-11-15", base: 0.4, why: "", src: "data" }, themeLog: log({}) })), /^Restored /);
+  await visitAll(ph, "theme with a start date");
+  const th = (await ls(ph, "apex_profile_v1")).theme;
+  assert.deepStrictEqual([th.id, th.start], ["team", "2026-11-15"]);
   await done(ph);
 });
 
@@ -559,6 +594,8 @@ test("online backup: a failed upload is tried again 10 minutes later", async () 
   url = "http://localhost:" + server.address().port + "/";
   browser = await chromium.launch({ channel: "chrome", headless: true });
   let failed = 0;
+  const only = process.env.ONLY;   // ONLY=<part of a test name> runs just the matching tests
+  if (only) tests.splice(0, tests.length, ...tests.filter(([name]) => name.includes(only)));
   for (const [name, fn] of tests) {
     try { await fn(); console.log("✔ " + name); }
     catch (e) { failed++; console.log("✖ " + name + "\n" + String(e && e.stack || e).split("\n").slice(0, 12).join("\n")); }

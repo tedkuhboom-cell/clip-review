@@ -2589,7 +2589,8 @@ function pickRestore(){ restoreInput.click(); }
 //   3. bkCommit() saves all of it as one unit: if any part can't be saved, the parts already saved are put back.
 // Every backup this app has written starts with app:"clip-review"; fields that newer versions added may be missing.
 function isObj(x){ return !!x && typeof x==="object" && !Array.isArray(x); }
-// Shapes. "s" text, "n" number, "b" yes/no, "sn" text or number, "*" any single value; [x] a list of x; {$map:x} named
+// Shapes. "s" text, "n" number, "b" yes/no, "sn" text or number, "d" a day as the app writes it (2026-11-20),
+// "*" any single value; [x] a list of x; {$map:x} named
 // entries of x; {field:x} a record (fields not listed are ignored). A field may be missing or empty (null), because
 // older versions didn't save every field, unless it ends in "!": every version saved it and the screens need it.
 // A list entry may not be missing either: a missing game or clip is what breaks the screens.
@@ -2604,8 +2605,8 @@ var BK_CLIP={id:"sn", created:"n", date:"s", type:"s", map:"s", legend:"s", labe
 var BK_DRAFT=Object.assign({}, BK_CLIP, {_step:"n", _updated:"n"});
 var BK_SHAPE={
   profile:{setup:"b", rank:"s", mains:["s"], newPerDay:"n", retention:"n", sessionCap:"n", bedClip:"n", rankSystem:"s", goalRank:"s", banBackups:["s"], rotate:"n", sessMode:"s",
-    drill:{id:"sn", title:"s", text:"s", date:"s"}, weekGoal:"n", theme:{id:"s", start:"s", base:"n", why:"s", src:"s"},
-    themeLog:[{id:"s", start:"s", end:"s", base:"n", after:"n", games:"n", done:"b"}], customReasons:[{k:"s", label:"s", mod:"sn", added:"s"}],
+    drill:{id:"sn", title:"s", text:"s", date:"s"}, weekGoal:"n", theme:{id:"s", start:"d!", base:"n", why:"s", src:"s"},
+    themeLog:[{id:"s", start:"d!", end:"d!", base:"n", after:"n", games:"n", done:"b"}], customReasons:[{k:"s", label:"s", mod:"sn", added:"s"}],
     writeIns:[{t:"s", ts:"n", src:"s", st:"s"}], divSize:{$map:"n"}, aiGrade:"b", cloudBackup:"b", shareAppeals:"b", sendErrors:"b"},
   manual:{reviews:{$map:BK_REV}, recall:[{ts:"n", d:"s", id:"sn", n:"n", t:"n", g:"s", ap:"b", k:"s", dn:"n", dt:"n", f:"b", by:"s", a:"s"}], snap:{$map:{own:"n", solid:"n", started:"n"}},
     appeals:[{ts:"n", d:"s", id:"sn", points:["s"], note:"s", answer:"s", from:"s", to:"s", full:"b", by:"s", sent:"b"}], bestStreak:"n"},
@@ -2616,7 +2617,7 @@ function bkFail(){ throw new Error("bad"); }
 function bkCheck(v, shape){
   if(typeof shape==="string" && shape.slice(-1)==="!"){ if(v==null) bkFail(); shape=shape.slice(0,-1); }
   if(v==null) return;
-  if(typeof shape==="string"){ var t=typeof v; if(shape==="*"){ if(t==="object") bkFail(); } else if(shape.indexOf(t.charAt(0))<0 || (t==="number" && !isFinite(v))) bkFail(); return; }
+  if(typeof shape==="string"){ var t=typeof v; if(shape==="*"){ if(t==="object") bkFail(); } else if(shape==="d"){ if(t!=="string" || !/^\d{4}-\d\d-\d\d$/.test(v)) bkFail(); } else if(shape.indexOf(t.charAt(0))<0 || (t==="number" && !isFinite(v))) bkFail(); return; }
   if(Array.isArray(shape)){ if(!Array.isArray(v)) bkFail(); v.forEach(function(x){ if(x==null) bkFail(); bkCheck(x, shape[0]); }); return; }
   if(!isObj(v)) bkFail();
   if(shape.$map){ Object.keys(v).forEach(function(k){ if(v[k]==null) bkFail(); bkCheck(v[k], shape.$map); }); return; }
