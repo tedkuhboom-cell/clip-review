@@ -1,0 +1,20 @@
+# Accepted phrasings from Ted's grader appeals, 2026-11-09 to 2026-12-02 (Settings > Grader appeals).
+# Each line comes from a real answer that said the point in other words; the answers are in tests/grader-cases.txt.
+# Same format as tools/phrasings-2026-11-17.txt. Applied by tools/apply-phrasings.js.
+# Appeals NOT accepted (the answer didn't say the point): 0.1b k0 "set up first" (that is point 2 of the same card),
+# 9.10 k3 (backing up is distance, not movement), 8.4 d1, 6.5 d0, 6.5 d1, 0.1b d0.
+
+4.7 k1 + into nothing; so i can heal
+0.1b k1 + evo first; attachments first; loot first; resources faster; gathering info
+6.10 d0 + bad choice; bad decision; bad call; wrong choice; wrong decision; better than a good; better than the right
+8.4 k1 + every loss; per loss; losing 1; losing one; lose 1
+9.6 k1 + in the ground; switch your strafe; switch my strafe; switch strafe; change your strafe
+4.2 k1 + same space; same place; guessing
+9.3 k0 + in the target; eyes target; eyes enemy; eyes opponent
+4.14 k1 + dont stop; get better; gets better; over time
+4.5 k0 + have to flick; flick to them; prepare for them; swing out
+6.4 k1 + naming; calm your nerves; calm my nerves; calms
+3.2 k0 + cost is the game; costs the game; cost you the game; costs you the game
+3.2 k1 + stabiliz; stabilis
+2.5 k2 + someone who is opening; who is opening; take them from; take it from; trying to breach
+9.2 k1 + the instant; instant you move; instant i move
