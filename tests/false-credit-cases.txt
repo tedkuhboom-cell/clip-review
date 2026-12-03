@@ -36,3 +36,21 @@
 3.2 | k1 | Never stabilize. Chase their last player solo.
 2.5 | k2 | Help someone who is opening it by guarding them until they finish.
 2.5 | k2 | Take it from me, skins matter. Take them from the shop.
+
+# Second outside review (2026-12-03, of f1c1214): fresh wrong or incomplete answers that earned Got it.
+0.1b | k1 | Rotate early. Use the ring. My father plays on our team.
+6.4 | k1 | Fight or flight. I have no idea why naming it helps.
+2.5 | k2 | Open it when our side is clear. The alarm reveals us. Stay inside and kill someone trying to breach our door.
+4.5 | k0 | Prepare for them to swing by aiming directly at the edge. After a crack, swing fast.
+9.2 | k1 | Changing direction drags my crosshair. The instant I move left I aim left too.
+4.2 | k1 | Swing after a crack. I keep the opponent guessing by changing guns every peek.
+3.2 | k0 | If you back out, the cost is the game for you. Reposition and stabilize.
+
+# Written while fixing that review: wrong answers that reuse the words of the phrasings kept.
+9.3 | k0 | Keep your eyes in the target circle of your optic.
+6.4 | k1 | Naming my guns calms me down before a fight.
+6.4 | k1 | Fight or flight. Naming the zone helps the team stay calm.
+4.7 | k1 | They push in so I get nothing done. I stay and heal.
+4.2 | k1 | Never peek. Hold the same space and wait.
+4.14 | k1 | Placement feels worse, so stop fixing it and go back to flicking.
+2.5 | k2 | Take the loot from the crate while someone is opening the door.

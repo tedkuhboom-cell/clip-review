@@ -3,23 +3,26 @@
 # Same format as tools/phrasings-2026-11-17.txt. Applied by tools/apply-phrasings.js.
 # Appeals NOT accepted (the answer didn't say the point): 0.1b k0 "set up first" (that is point 2 of the same card),
 # 9.10 k3 (backing up is distance, not movement), 8.4 d1, 6.5 d0, 6.5 d1, 0.1b d0. After review also 8.4 k1 ("every loss
-# equals losing 1 shield" leaves out that only a loss that would demote you spends one) and the 6.10 bonus (a quick
-# bad choice beating a slow good one is about speed; the bonus is about committing fully instead of halfway).
+# equals losing 1 shield" leaves out that only a loss that would demote you spends one), the 6.10 bonus (a quick bad
+# choice beating a slow good one is about speed; the bonus is about committing fully instead of halfway) and 3.2 k0
+# ("the cost is the game" doesn't say placement or RP).
 #
-# Tightened after review (2026-12-03): the first list (57 phrasings) let wrong answers through, often a right answer
-# to one half of a card earning the other half ("over time" matched "overshoot every time"). Each phrasing below keeps
-# the words from the real answer that wrong answers in the review didn't share (who acts, what they do). Matching ignores
-# word order and needs the words within 10 of each other, so a phrasing can't tell "do X" from "don't do X".
+# Right, but left for the Claude grader: no phrasing can take them without also taking wrong answers, because this
+# grader matches words in any order. 0.1b k1 (the answer typed "father team" for "faster team": any phrasing that
+# takes the typo takes sentences about fathers), 4.5 k0 ("prepare for them to swing" doesn't say where to aim; aiming at
+# the edge is the mistake), 9.2 k1 ("aim right as you move left": the opposite, "aim left", has the same words), and the
+# second 2.5 answer ("kill someone trying to breach" also fits defending a Stronghold your own squad opened).
+#
+# Rule used (after two outside reviews, 2026-12-03): a phrasing goes in only if its words, in any order and with
+# other words around them, can only mean the point. "Keep them guessing" fails (guessing about what?), "naming it
+# helps" fails ("I have no idea why naming it helps"). Each accepted phrasing has wrong answers in
+# tests/false-credit-cases.txt that use the same words and must stay uncredited.
 
 4.7 k1 + enemy push into nothing; they push into nothing
-0.1b k1 + father team
 9.6 k1 + stay in the ground
-4.2 k1 + never peek same space twice; never peek same place twice; dont peek same space twice; dont peek same place twice; opponent guessing; enemy guessing; them guessing
-9.3 k0 + eyes in the target
+4.2 k1 + never peek same space twice; never peek same place twice; dont peek same space twice; dont peek same place twice
+9.3 k0 + eyes target hands follow
 4.14 k1 + dont stop fixing placement
-4.5 k0 + prepare for them to swing
-6.4 k1 + naming calm; naming it helps
-3.2 k0 + cost is the game for you
+6.4 k1 + naming it calm
 3.2 k1 + reposition stabiliz; reposition stabilis
-2.5 k2 + from someone who is opening; kill someone trying to breach
-9.2 k1 + aim right instant; aim left instant
+2.5 k2 + take from someone who is opening
