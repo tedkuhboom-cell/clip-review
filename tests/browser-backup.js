@@ -311,6 +311,25 @@ test("file restore: a backup with every kind of record restores, and every scree
   await done(setUp);
 });
 
+// The app is older than its git history. In a real backup, clips saved on 2026-11-04 (before themes) have the habit
+// they practise as a number, not text. Such a file must restore, and restoring it again on the same phone changes nothing.
+test("file restore: clips from before themes, with their habit saved as a number, restore and open on every screen", async () => {
+  const oldClip = (id, habit, cause) => Object.assign(clip(id), { date: "2026-11-04", cause, kind: "decision", habit, plan: null, starter: null, gut: "", when: "5to30", lastGood: "", fix: "", rehearsed: false, question: "", answer: "", qDone: false });
+  const file = Object.assign(backupFile(), { clips: [oldClip("c-old8", 8, "push"), oldClip("c-old5", 5, "thirdparty"), oldClip("c-old-text", "6", "gunfight"), clip("c-new")] });
+  const ph = await phone(null);
+  assert.strictEqual(await restoreFile(ph, file), "Restored 1 card, 1 session, 4 clip reviews.");
+  assert.deepStrictEqual((await ls(ph, "apex_clip_review_v1")).clips.map((c) => c.habit), [8, 5, "6", undefined], "kept as saved");
+  await visitAll(ph, "new phone");
+  const before = await stored(ph);
+  assert.strictEqual(await restoreFile(ph, file), "Nothing new in that backup.", "the same file again on the same phone");
+  assert.deepStrictEqual(await stored(ph), before);
+  await done(ph);
+  const setUp = await phone(phoneData());
+  assert.match(await restoreFile(setUp, file), /^Restored /);
+  await visitAll(setUp, "set-up phone");
+  await done(setUp);
+});
+
 test("file restore: records with only the fields old versions saved still restore, and every screen opens", async () => {
   // Older versions saved fewer fields. The least a record has had: an id where the app needs one to merge.
   const ph = await phone(phoneData());

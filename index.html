@@ -2594,6 +2594,9 @@ function isObj(x){ return !!x && typeof x==="object" && !Array.isArray(x); }
 // entries of x; {field:x} a record (fields not listed are ignored). A field may be missing or empty (null), because
 // older versions didn't save every field, unless it ends in "!": every version saved it and the screens need it.
 // A list entry may not be missing either: a missing game or clip is what breaks the screens.
+// The app is older than its git history (cards learned in September 2026), so a type that only git shows as text may
+// have been a number before: a clip's habit was (8, not "8") in real clips from 2026-11-04. Where the screens read a
+// field with String(), accept "sn". Check a change here against a real backup file, not only against git.
 var BK_REV={box:"n", s:"n", d:"n", due:"s!", last:"s", learned:"s", n:"n"};
 var BK_GAME={exec:"s", end:"s", why:"s", place:"n", kills:"n", lobby:"s", drill:"s", drillTried:"b", miss:["s"], clip:"b", clipDone:"b", ts:"n"};
 var BK_SESSION={id:"sn", date:"s", theme:"s", mode:"s", focusId:"sn", focus:"s", mod:"sn", exec:"s", causes:["s"], place:"n", rp:"n", startRp:"n", endRp:"n",
@@ -2601,7 +2604,7 @@ var BK_SESSION={id:"sn", date:"s", theme:"s", mode:"s", focusId:"sn", focus:"s",
 var BK_LIVE={id:"s", start:"n", mode:"s", theme:"s", focusId:"sn", focus:"s", mod:"sn", startRp:"n", startRank:"s", startSize:"n", games:[BK_GAME],
   pend:{exec:"s", end:"s", grp:"s", why:"s", lobby:"s", place:"*", kills:"*"}, drills:["s"], drillIdx:"n", drillStart:"n", rotate:"n", drillId:"s", pregame:"b"};
 var BK_CLIP={id:"sn", created:"n", date:"s", type:"s", map:"s", legend:"s", label:"s", situation:["s"], starter:"s", plan:"s", gut:"s", when:"s", lastGood:"s",
-  checks:{$map:"s"}, cause:"s", why:"s", kind:"s", habit:"s", theme:"s", savedBy:"s", themeHit:"s", fix:"s", rehearsed:"b", question:"s", answer:"s", qDone:"b", fromGame:{sid:"sn", i:"n"}};
+  checks:{$map:"s"}, cause:"s", why:"s", kind:"s", habit:"sn", theme:"s", savedBy:"s", themeHit:"s", fix:"s", rehearsed:"b", question:"s", answer:"s", qDone:"b", fromGame:{sid:"sn", i:"n"}};
 var BK_DRAFT=Object.assign({}, BK_CLIP, {_step:"n", _updated:"n"});
 var BK_SHAPE={
   profile:{setup:"b", rank:"s", mains:["s"], newPerDay:"n", retention:"n", sessionCap:"n", bedClip:"n", rankSystem:"s", goalRank:"s", banBackups:["s"], rotate:"n", sessMode:"s",
