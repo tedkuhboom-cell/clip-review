@@ -18,7 +18,8 @@ programmer: explain changes in plain words and say what he'll see on his phone.
 2. **Bump `VERSION` in `sw.js`** in any PR that changes `index.html`, `pack-apex.js` or the manifest. CI fails if you forget.
    Bump `version` in the pack when card content changes.
 3. **Run the tests before pushing:** `npm test` (no install needed). After UI changes also run `npm install && npm run smoke`
-   (headless Chrome, phone-sized, Edge Functions faked).
+   (headless Chrome, phone-sized, Edge Functions faked; it also runs the backup and restore checks in
+   `tests/browser-backup.js`). Set `SHOT=<a temp folder>` so the smoke screenshots don't overwrite the ones in the repo.
 4. **Editing cards:** change `pack-apex.js` through a script using `tools/pack-io.js` (`readPack` / `writePack`), or edit a
    single line by hand, then run `npm run format-pack`. After any card change run `npm run grade-cards` and redeploy the
    `grade` function, because it grades against its own copy of the key points.
