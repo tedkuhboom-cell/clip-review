@@ -172,7 +172,7 @@
 4.7 | P 111 | To get better angles, to push off bug damage or a knock. To heal so the enemy pushes into nothing.
 0.1b | P 011 | Use the storm for you not against you. Set up first, loot first. Get resources faster and set up first.
 6.10 | P 11 | Hesitation and freezing is worse than bad aim. Act decisively and make a choice quick a bad choice quickly is better than a good choice that takes too long.
-8.4 | P 11 | You get them when you are rank 4 and you in jeopardy if dropping ranks. You get three shields. Every loss equals losing 1 shield.
+8.4 | P 10 | You get them when you are rank 4 and you in jeopardy if dropping ranks. You get three shields. Every loss equals losing 1 shield.
 9.6 | P 11 | Your position is locked in the air. Stay in the ground and switch your strafe to throw off their aim.
 4.2 | P 11 | Keep your opponent guessing never peek the same space twice. Wide swings are correct when you get a crack and need to secure the knock big damage equals swing.
 9.3 | P 11 | Eyes in the target you hands and shits will follow.
