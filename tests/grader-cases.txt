@@ -181,7 +181,7 @@
 3.6 | P 11 | Make the enemy look away so you can move up. Throw grenades or use abilities to get them to take cover or heal and take space.
 9.10 | P 1110 | Firing range for 10 minutes. Use basic guns then back up and get farther and farther shooting the dummy.
 6.4 | P 11 | Fight or flight response naming it helps calm your nerves and moving to the next play helps you keep going.
-3.2 | P 11 | The cost is the game for you and your team mates. If a fight starts slipping reposition and stabilize.
+3.2 | P 01 | The cost is the game for you and your team mates. If a fight starts slipping reposition and stabilize.
 2.5 | P 111 | They sound an alarm and call teams to them. The two way to play are take them from someone who is opening it or open it yourself and hold it.
 9.2 | P 11 | Changing direction moved your cross hair when you move left move your aim right the instant you move.
 6.5 | P 10 | Before the fight mindset if you know you can win the fight you will choke less. Deep breathe during the fight helps steady your aim and nerves.
