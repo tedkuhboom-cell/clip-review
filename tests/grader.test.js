@@ -40,6 +40,18 @@ test("test answers: right answers in other words are credited (floor, raise it a
   assert.ok(s.points.ok / s.points.n >= 0.8, "point accuracy fell below 80%: " + line(s));
 });
 
+test("wrong answers that reuse a real answer's words don't earn its point (tests/false-credit-cases.txt)", () => {
+  const byId = Object.fromEntries(P.cards.map((c) => [c.id, c]));
+  const rows = fs.readFileSync(require("path").join(__dirname, "false-credit-cases.txt"), "utf8").split(/\r?\n/).map((l) => l.trim()).filter((l) => l && l[0] !== "#");
+  assert.ok(rows.length >= 30);
+  rows.forEach((l) => {
+    const p = l.split("|"), id = p[0].trim(), pt = p[1].trim(), answer = p.slice(2).join("|").trim(), card = byId[id];
+    assert.ok(card, "unknown card " + id);
+    const i = +pt.slice(1), hit = pt[0] === "k" ? G.gradeAnswer(answer, card.kp).hits[i] : G.depthHits(answer, card.dp)[i];
+    assert.ok(hit === false, id + " " + pt + " should not count for: " + answer);
+  });
+});
+
 test("scheduler: a miss comes back tomorrow, Shaky within 3 days, better grades space further out", () => {
   const F = loadScheduler(0.9), t = "2026-11-01";
   let rev = F.schedule(null, "got", t, false);
