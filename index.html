@@ -904,17 +904,31 @@ var THEME_MIN_DAYS=7, THEME_EVIDENCE=3;
 function sessDay(s){ return ymd(new Date(s.date)); }
 function sessEnds(s){ return s.games&&s.games.length ? s.games.map(function(g){ return g.end; }) : (s.causes||[]); }
 function sessGameCount(s){ return s.games&&s.games.length ? s.games.length : Math.max(1,(s.causes||[]).length); }
+// The grade an answer was scheduled with. The history keeps the grader's own grade in g; an accepted appeal moved it up
+// one. New answers say so in u. Older ones are matched to the saved appeal for that card and day.
+function appliedGrade(){
+  var up={}; (S.appeals||[]).forEach(function(a){ if(a.from && a.to && a.to!==a.from) up[a.d+"|"+a.id]=1; });
+  return function(r){ var moved = r.u!=null ? r.u : !!(r.ap && up[r.d+"|"+r.id]); return !moved ? r.g : r.g==="miss" ? "shaky" : r.g==="shaky" ? "got" : r.g; };
+}
+// Each game and each clip counts once per theme: the theme that ended it (a game 1, a reviewed clip 2), plus 1 for each
+// other theme it missed a check in, however many of that theme's checks it missed. Themes own between 1 and 10 checks,
+// so counting every missed check let the theme with the longest checklist win over the one that lost the most games.
+// A game that was reviewed as a clip is counted by its clip only. Card answers count by the grade they were scheduled with.
 function leakScores(since){
   var sc={}; THEME_ORDER.forEach(function(id){ sc[id]={id:id,n:0,deaths:0,clips:0,checks:0,cards:0}; });
   function add(id,k,w){ if(id && sc[id]){ sc[id].n+=w; sc[id][k]++; } }
-  S.sessions.forEach(function(s){ if(sessDay(s)<since) return; sessEnds(s).forEach(function(k){ add(THEME_OF_REASON[k],"deaths",1); });
-    (s.games||[]).forEach(function(g){ (g.miss||[]).forEach(function(k){ add(THEME_OF_CHECK[k],"checks",1); }); }); });
-  S.clips.forEach(function(c){ if((c.date||"")<since) return; if(c.cause && c.cause!=="win") add(THEME_OF_REASON[c.cause],"clips",2);
-    Object.keys(c.checks||{}).forEach(function(k){ if(c.checks[k]==="n") add(THEME_OF_CHECK[k],"checks",1); }); });
-  S.recall.forEach(function(r){ if(r.d<since) return; var w=r.g==="miss"?0.5:r.g==="shaky"?0.25:0; if(w) (THEMES_OF_CARD[r.id]||[]).forEach(function(id){ add(id,"cards",w); }); });
+  function also(keys, main){ var seen={}; keys.forEach(function(k){ var id=THEME_OF_CHECK[k]; if(id && id!==main && !seen[id]){ seen[id]=1; add(id,"checks",1); } }); }
+  var reviewed={}; S.clips.forEach(function(c){ if(c.fromGame && (c.date||"")>=since) reviewed[c.fromGame.sid+"|"+c.fromGame.i]=1; });
+  S.sessions.forEach(function(s){ if(sessDay(s)<since) return;
+    if(s.games&&s.games.length) s.games.forEach(function(g,i){ if(reviewed[s.id+"|"+i]) return; var main=THEME_OF_REASON[g.end]; add(main,"deaths",1); also(g.miss||[], main); });
+    else (s.causes||[]).forEach(function(k){ add(THEME_OF_REASON[k],"deaths",1); }); });
+  S.clips.forEach(function(c){ if((c.date||"")<since) return; var main=c.cause&&c.cause!=="win" ? THEME_OF_REASON[c.cause] : null; if(main) add(main,"clips",2);
+    also(Object.keys(c.checks||{}).filter(function(k){ return c.checks[k]==="n"; }), main); });
+  var grade=appliedGrade();
+  S.recall.forEach(function(r){ if(r.d<since) return; var g=grade(r), w=g==="miss"?0.5:g==="shaky"?0.25:0; if(w) (THEMES_OF_CARD[r.id]||[]).forEach(function(id){ add(id,"cards",w); }); });
   return THEME_ORDER.map(function(id){ return sc[id]; }).sort(function(a,b){ return b.n-a.n; });
 }
-function leakWhy(x){ var b=[]; if(x.deaths) b.push(x.deaths+" game"+(x.deaths===1?"":"s")+" lost to it"); if(x.clips) b.push(x.clips+" clip"+(x.clips===1?"":"s")+" ended by it"); if(x.checks) b.push(x.checks+" missed check"+(x.checks===1?"":"s")); if(x.cards) b.push(x.cards+" missed or shaky card answer"+(x.cards===1?"":"s")); return b.join(" · "); }
+function leakWhy(x){ var b=[]; if(x.deaths) b.push(x.deaths+" game"+(x.deaths===1?"":"s")+" lost to it"); if(x.clips) b.push(x.clips+" clip"+(x.clips===1?"":"s")+" ended by it"); if(x.checks) b.push("a check missed in "+x.checks+" other clip"+(x.checks===1?"":"s")+" or game"+(x.checks===1?"":"s")); if(x.cards) b.push(x.cards+" missed or shaky card answer"+(x.cards===1?"":"s")); return b.join(" · "); }
 function themeRate(id, from, to){ var g=0, d=0; S.sessions.forEach(function(s){ var day=sessDay(s); if(day<from || (to && day>=to)) return; g+=sessGameCount(s); sessEnds(s).forEach(function(k){ if(THEME_OF_REASON[k]===id) d++; }); }); return {games:g, deaths:d, rate:g?d/g:null}; }
 function setTheme(id, why, src, done){
   var t=today(), old=S.profile.theme;
@@ -1197,7 +1211,7 @@ function bump(g){ return g==="miss"?"shaky":g==="shaky"?"got":g; }
 function finishCard(c,g,r){
   var s=S.mSession, it=s.items[s.i];
   S.reviews[c.id]=schedule(S.reviews[c.id], g, today(), !!(r && r.full), cardRetention(c.id));
-  if(r) S.recall.push({ts:Date.now(), d:today(), id:c.id, n:r.n, t:r.total, g:r.grade, ap:!!s.appealed, k:it.kind, dn:r.dn||0, dt:r.dt||0, f:!!r.full, by:r.by==="claude"?"c":"k", a:(s.answer||"").slice(0,600)});
+  if(r) S.recall.push({ts:Date.now(), d:today(), id:c.id, n:r.n, t:r.total, g:r.grade, ap:!!s.appealed, u:g!==r.grade, k:it.kind, dn:r.dn||0, dt:r.dt||0, f:!!r.full, by:r.by==="claude"?"c":"k", a:(s.answer||"").slice(0,600)});
   if(r) s.full=(s.full||0)+(r.full?1:0);
   if(r){ s.streak = r.full ? (s.streak||0)+1 : 0; if(s.streak>(s.bestRun||0)) s.bestRun=s.streak; if(s.streak>(S.bestStreak||0)){ S.bestStreak=s.streak; saveManual(); } }
   s.appealOpen=false; s.claim=[]; s.appealNote="";
@@ -1689,7 +1703,8 @@ function fmtRp(n){ return Number(n).toLocaleString(); }
 function clipThemes(){ var m={}, cut=addDays(today(),-30); S.clips.forEach(function(c){ var t=c.cause&&c.cause!=="win"?clipTheme(c):null; if(t && (c.date||"")>=cut) m[t]=(m[t]||0)+1; }); return m; }
 function drillScore(id){
   var sc=0, cutoff=addDays(today(),-60), miss=0, shaky=0, cm=clipThemes(), seen=Math.min(3,(THEMES_OF_CARD[id]||[]).reduce(function(a,t){ return a+(cm[t]||0); },0)); sc+=seen;
-  S.recall.forEach(function(r){ if(r.id===id && r.d>=cutoff){ if(r.g==="miss"){ sc+=2; miss++; } else if(r.g==="shaky"){ sc+=1; shaky++; } } });
+  var grade=appliedGrade();
+  S.recall.forEach(function(r){ if(r.id===id && r.d>=cutoff){ var g=grade(r); if(g==="miss"){ sc+=2; miss++; } else if(g==="shaky"){ sc+=1; shaky++; } } });
   var rv=S.reviews[id], st=stage(rv), slips=rv&&rv.box?Math.max(0,(rv.n||0)-rv.box):0; if(!miss&&!shaky&&slips){ sc+=slips; } sc += st==="learn"?1.5 : st==="solid"?0.5 : 0; if(rv && rv.d!=null) sc += (rv.d-5)/5;
   return {score:sc, miss:miss, shaky:shaky, slips:(!miss&&!shaky)?slips:0, stage:st, clips:seen};
 }
@@ -2309,7 +2324,7 @@ function renderPatterns(v){
   var fp=h("section",{class:"panel"}), tp=themePanel("clips"); if(tp) v.appendChild(tp);
   var LS=leakScores(addDays(today(),-30)).filter(function(x){ return x.n>0; }), tid=S.profile.theme&&S.profile.theme.id;
   fp.appendChild(h("h3",{text:"Where your mistakes point"}));
-  fp.appendChild(h("p",{class:"sub",text:"Last 30 days of games, clips and cards, scored by theme. The top one becomes your theme when the current one sticks."}));
+  fp.appendChild(h("p",{class:"sub",text:"Last 30 days of games, clips and cards, scored by theme. Each game and clip counts once per theme. The top one becomes your theme when the current one sticks."}));
   if(!LS.length) fp.appendChild(h("p",{class:"empty",text:"Nothing yet. Log games and review clips to fill this."}));
   else bars(fp, LS.slice(0,6).map(function(x){ return {label:THEMES[x.id].name+(x.id===tid?" · your theme":""), n:Math.round(x.n*10)/10, color:x.id===tid?"var(--amber)":"var(--grey)"}; }));
   v.appendChild(fp);
@@ -2611,7 +2626,7 @@ var BK_SHAPE={
     drill:{id:"sn", title:"s", text:"s", date:"s"}, weekGoal:"n", theme:{id:"s", start:"d!", base:"n", why:"s", src:"s"},
     themeLog:[{id:"s", start:"d!", end:"d!", base:"n", after:"n", games:"n", done:"b"}], customReasons:[{k:"s", label:"s", mod:"sn", added:"s"}],
     writeIns:[{t:"s", ts:"n", src:"s", st:"s"}], divSize:{$map:"n"}, aiGrade:"b", cloudBackup:"b", shareAppeals:"b", sendErrors:"b"},
-  manual:{reviews:{$map:BK_REV}, recall:[{ts:"n", d:"s", id:"sn", n:"n", t:"n", g:"s", ap:"b", k:"s", dn:"n", dt:"n", f:"b", by:"s", a:"s"}], snap:{$map:{own:"n", solid:"n", started:"n"}},
+  manual:{reviews:{$map:BK_REV}, recall:[{ts:"n", d:"s", id:"sn", n:"n", t:"n", g:"s", ap:"b", u:"b", k:"s", dn:"n", dt:"n", f:"b", by:"s", a:"s"}], snap:{$map:{own:"n", solid:"n", started:"n"}},
     appeals:[{ts:"n", d:"s", id:"sn", points:["s"], note:"s", answer:"s", from:"s", to:"s", full:"b", by:"s", sent:"b"}], bestStreak:"n"},
   sessions:[BK_SESSION], live:BK_LIVE, clips:[BK_CLIP], draft:BK_DRAFT,
   recoil:{guns:["s"], reviews:{$map:BK_REV}, log:[{ts:"n", d:"s", id:"s", kind:"s", s:"n", g:"s", sched:"b", hit:"n", n:"n", guide:"b", range:"s"}], best:{$map:"n"}}

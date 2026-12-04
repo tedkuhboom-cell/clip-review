@@ -165,3 +165,28 @@
 9.10 | W | no warm up, just jump straight into ranked
 9.11 | R | no, don't touch them after a bad session because it wipes your muscle memory. give any new setting two to three weeks
 9.11 | W | yes, change sensitivity every night until it feels right
+
+# ---- Real answers: Ted's grader appeals, 2026-11-08 to 2026-12-02 (typos kept as typed). ----
+# Expected digits were judged by hand against each must-have point, not copied from the appeal: where the answer
+# doesn't say a point, it stays 0 (0.1b "set up first" is point 2, not "rotate early"; 9.10 backing up isn't movement).
+4.7 | P 111 | To get better angles, to push off bug damage or a knock. To heal so the enemy pushes into nothing.
+0.1b | P 011 | Use the storm for you not against you. Set up first, loot first. Get resources faster and set up first.
+6.10 | P 11 | Hesitation and freezing is worse than bad aim. Act decisively and make a choice quick a bad choice quickly is better than a good choice that takes too long.
+8.4 | P 10 | You get them when you are rank 4 and you in jeopardy if dropping ranks. You get three shields. Every loss equals losing 1 shield.
+9.6 | P 11 | Your position is locked in the air. Stay in the ground and switch your strafe to throw off their aim.
+4.2 | P 11 | Keep your opponent guessing never peek the same space twice. Wide swings are correct when you get a crack and need to secure the knock big damage equals swing.
+9.3 | P 11 | Eyes in the target you hands and shits will follow.
+4.14 | P 11 | You used to making flicks and adjusting. Don't stop fixing placement it will get better over time
+4.5 | P 11 | If  your enemy swings out you will have to flick to them instead prepare for them to swing out. You stop slicing slowly after a crack and you wide swing to punish it.
+3.6 | P 11 | Make the enemy look away so you can move up. Throw grenades or use abilities to get them to take cover or heal and take space.
+9.10 | P 1110 | Firing range for 10 minutes. Use basic guns then back up and get farther and farther shooting the dummy.
+6.4 | P 11 | Fight or flight response naming it helps calm your nerves and moving to the next play helps you keep going.
+3.2 | P 01 | The cost is the game for you and your team mates. If a fight starts slipping reposition and stabilize.
+2.5 | P 111 | They sound an alarm and call teams to them. The two way to play are take them from someone who is opening it or open it yourself and hold it.
+9.2 | P 11 | Changing direction moved your cross hair when you move left move your aim right the instant you move.
+6.5 | P 10 | Before the fight mindset if you know you can win the fight you will choke less. Deep breathe during the fight helps steady your aim and nerves.
+8.6 | P 11 | No more multipliers all scored flat placement and kills gir drops pay less. I need a steady mix if kills and placement.
+0.1b | P 110 | By rotating early and gathering info Evo and attachments first you get to the power position or scan to see where tsms are. The father team has the advantage
+2.5 | P 111 | String holds have an alarm go off telling everyone you are trying to get in. Teams are usually watching them and attracted to them. You can either heist it or hold the angle and kill someone who is trying to breach it.
+1.4 | P 111 | In zone has height or cover with good line of sight and a escape route. Bit every team comp can hold power position due to different abilities.
+6.4 | P 11 | Your adrenaline kicks in for fight or flight. Saying out loud that it's just your nerves helps you realize it's a natural thing and helps you contain and work with it. Taking a deep breath and moving forward with your goal of winning the game.

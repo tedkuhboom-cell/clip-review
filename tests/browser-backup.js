@@ -166,6 +166,7 @@ test("file restore: junk, wrong-game and damaged files are refused and change no
     ["a session in progress with a missing game", { app: "clip-review", live: { start: 1, games: [null], pend: {} } }, /damaged/],
     ["a theme with no start date", { app: "clip-review", clips: [clip("c-junk")], profile: { setup: true, theme: { id: "team", src: "data" } } }, /damaged/],
     ["an earlier theme with no end date", { app: "clip-review", clips: [clip("c-junk")], profile: { setup: true, themeLog: [{ id: "edge", start: "2026-11-01" }] } }, /damaged/],
+    ["an answer whose appeal mark isn't yes or no", { app: "clip-review", clips: [clip("c-junk")], manual: { recall: [{ ts: 1, d: "2026-11-20", id: "4.1", n: 1, t: 3, g: "shaky", ap: true, u: "yes" }] } }, /damaged/],
     ["a broken streak",{ app: "clip-review", clips: [clip("c-junk")], manual: { bestStreak: "lots" } }, /damaged/],
     ["a broken live session", { app: "clip-review", clips: [clip("c-junk")], live: { id: "s1" } }, /damaged/],
     ["a broken draft", { app: "clip-review", clips: [clip("c-junk")], draft: "oops" }, /damaged/],

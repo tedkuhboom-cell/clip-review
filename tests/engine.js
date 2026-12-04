@@ -32,3 +32,12 @@ module.exports = { HTML, section, loadGrader, loadScheduler };
 module.exports.loadRecoil = function () {
   return new Function(section("recoil math") + "\nreturn {rcScore:rcScore, rcGrade:rcGrade, rcHint:rcHint, rcInterval:rcInterval, rcResample:rcResample, rcPlan:rcPlan, rcStepOf:rcStepOf, rcScorePart:rcScorePart, rcWorstPart:rcWorstPart, rcProfile:rcProfile};")();
 };
+
+// theme scoring: leakScores(since), leakWhy(x). themes = PACK.themes, state = {sessions, clips, recall, appeals}
+module.exports.loadTheme = function (themes, state) {
+  const pre = "var THEMES={}, THEME_ORDER=[], THEME_OF_REASON={}, THEME_OF_CHECK={}, THEMES_OF_CARD={};\n" +
+    "themes.forEach(function(t){ THEMES[t.id]=t; THEME_ORDER.push(t.id); t.reasons.forEach(function(k){ THEME_OF_REASON[k]=t.id; }); t.checks.forEach(function(k){ THEME_OF_CHECK[k]=t.id; });\n" +
+    "  t.cards.forEach(function(id){ (THEMES_OF_CARD[id]=THEMES_OF_CARD[id]||[]).push(t.id); }); });\n" +
+    "function ymd(d){ return d.toISOString().slice(0,10); }\n";
+  return new Function("themes", "S", pre + section("THEME") + "\nreturn {leakScores:leakScores, leakWhy:leakWhy, appliedGrade:appliedGrade};")(themes, state);
+};
