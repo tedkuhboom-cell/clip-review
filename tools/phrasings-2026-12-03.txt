@@ -7,22 +7,22 @@
 # choice beating a slow good one is about speed; the bonus is about committing fully instead of halfway) and 3.2 k0
 # ("the cost is the game" doesn't say placement or RP).
 #
-# Right, but left for the Claude grader: no phrasing can take them without also taking wrong answers, because this
-# grader matches words in any order. 0.1b k1 (the answer typed "father team" for "faster team": any phrasing that
-# takes the typo takes sentences about fathers), 4.5 k0 ("prepare for them to swing" doesn't say where to aim; aiming at
-# the edge is the mistake), 9.2 k1 ("aim right as you move left": the opposite, "aim left", has the same words), and the
-# second 2.5 answer ("kill someone trying to breach" also fits defending a Stronghold your own squad opened).
+# Right, but left for the Claude grader: no phrasing could take them without also taking wrong answers a player
+# might type, because this grader matches words in any order and can't read "not", "never", or who does what.
+#   0.1b k1  "father team" (typo for faster): also takes "my father plays on our team"
+#   4.5 k0   "prepare for them to swing": doesn't say where to aim; aiming at the edge is the mistake
+#   9.2 k1   "aim right as you move left": "aim left" has the same words
+#   2.5 k2   "take them from someone who is opening it": also takes "take cover from someone opening fire";
+#            the second answer, "kill someone trying to breach", also fits defending your own Stronghold
+#   4.7 k1   "the enemy pushes into nothing": also takes "push into the enemy when nothing is happening"
+#   9.3 k0   "eyes in the target, hands follow": also takes "hands follow your eyes, keep them on the reticle"
+#   6.4 k1   "naming it helps calm your nerves": also takes "naming it does nothing to calm me"
+#   9.6 k1   "stay in the ground": also takes "stay in the air, not the ground" (graded Got it)
+#   4.14 k1  "don't stop fixing placement": also takes "placement feels worse so I stop fixing it"
+#   3.2 k1   "reposition and stabilize": also takes "reposition closer and stabilize your recoil, keep chasing"
 #
-# Rule used (after two outside reviews, 2026-12-03): a phrasing goes in only if its words, in any order and with
-# other words around them, can only mean the point. "Keep them guessing" fails (guessing about what?), "naming it
-# helps" fails ("I have no idea why naming it helps"). Each accepted phrasing has wrong answers in
-# tests/false-credit-cases.txt that use the same words and must stay uncredited.
+# Rule used (after three outside reviews, 2026-12-03/04): a phrasing goes in only if no answer a player might type
+# uses its words to say something else. Each phrasing tried is kept with the wrong answer that broke it in
+# tests/false-credit-cases.txt, which must stay uncredited.
 
-4.7 k1 + enemy push into nothing; they push into nothing
-9.6 k1 + stay in the ground
 4.2 k1 + never peek same space twice; never peek same place twice; dont peek same space twice; dont peek same place twice
-9.3 k0 + eyes target hands follow
-4.14 k1 + dont stop fixing placement
-6.4 k1 + naming it calm
-3.2 k1 + reposition stabiliz; reposition stabilis
-2.5 k2 + take from someone who is opening
