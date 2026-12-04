@@ -54,3 +54,14 @@
 4.2 | k1 | Never peek. Hold the same space and wait.
 4.14 | k1 | Placement feels worse, so stop fixing it and go back to flicking.
 2.5 | k2 | Take the loot from the crate while someone is opening the door.
+
+# Third outside review (2026-12-04, of 9daa15e), and wrong answers written against the phrasings it left.
+9.3 | k0 | Your hands follow your eyes. Keep them glued to the reticle as the target moves.
+4.7 | k1 | When nothing is happening, push into the enemy from a new angle. If you crack one, chase.
+2.5 | k2 | The alarm gives us away. Open it when clear. Take cover from someone who is opening fire.
+6.4 | k1 | It is adrenaline. Naming it does nothing to calm me.
+9.6 | k1 | Stay in the air, not the ground, so they cant track you.
+9.6 | k1 | Jump. If you stay in the ground you get beamed.
+3.2 | k1 | Reposition closer and stabilize your recoil, then keep chasing the kill.
+3.2 | k1 | Never reposition. Stabilize your aim and finish them.
+4.14 | k1 | Placement feels worse so I stop fixing it. Dont bother.
