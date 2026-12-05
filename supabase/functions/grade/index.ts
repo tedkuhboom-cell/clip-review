@@ -9,8 +9,10 @@ import { DEFAULT_MODEL, MAX_ANSWER, finalize, parseResponse, requestBody } from 
 
 const ALLOWED = ["https://tedkuhboom-cell.github.io", "http://localhost:8000", "http://localhost:8765", "http://127.0.0.1:8000"];
 const PER_INSTALL = Number(Deno.env.get("GRADE_DAILY_PER_INSTALL") ?? 200); // answers per phone per day
-const GLOBAL = Number(Deno.env.get("GRADE_DAILY_TOTAL") ?? 3000); // answers per day, all phones (cost guard)
+const GLOBAL = Number(Deno.env.get("GRADE_DAILY_TOTAL") ?? 500); // answers per day, all phones (cost guard: about $0.50 a day on Haiku)
 const MODEL = Deno.env.get("GRADE_MODEL") ?? DEFAULT_MODEL;
+// Supabase keeps a function running after it replies only for work handed to EdgeRuntime.waitUntil.
+declare const EdgeRuntime: { waitUntil(p: Promise<unknown>): void } | undefined;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const anthropic = new Anthropic(); // reads ANTHROPIC_API_KEY
@@ -54,11 +56,13 @@ Deno.serve(async (req) => {
     const parsed = parseResponse(response);
     if (!parsed) return json(req, 502, { error: response.stop_reason === "refusal" ? "refused" : "no_result" });
     const result = finalize(card, answer, parsed);
-    // Keep the graded answer so the grader can be checked and tuned later. A failed save never blocks the reply.
-    db.from("grades").insert({
+    // Keep the graded answer so the grader can be checked and tuned later. A failed save never blocks the reply,
+    // and waitUntil keeps the function alive until the save has finished.
+    const saved = db.from("grades").insert({
       install_id: install, pack: pack.pack, card_id: card.id, answer, result, model: response.model,
       input_tokens: response.usage?.input_tokens ?? null, output_tokens: response.usage?.output_tokens ?? null, ms: Date.now() - started,
     }).then(() => {}, () => {});
+    if (typeof EdgeRuntime !== "undefined") EdgeRuntime.waitUntil(saved); else await saved;
     return json(req, 200, { ...result, model: response.model });
   } catch (e) {
     if (e instanceof Anthropic.RateLimitError) return json(req, 429, { error: "busy" });
