@@ -462,7 +462,7 @@ document.title = "Clip Review";
 // ===================== storage =====================
 var PFX = P.storagePrefix;
 var K = { profile:PFX+"_profile_v1", manual:PFX+"_manual_v1", debrief:PFX+"_debrief_v1", clips:PFX+"_clip_review_v1", draft:PFX+"_clip_draft",
-          clipTimer:PFX+"_clip_session", backup:PFX+"_last_backup", ui:PFX+"_ui_v1", install:PFX+"_install_id", outbox:PFX+"_outbox", cloud:PFX+"_cloud", recoil:PFX+"_recoil_v1" };
+          clipTimer:PFX+"_clip_session", backup:PFX+"_last_backup", ui:PFX+"_ui_v1", install:PFX+"_install_id", outbox:PFX+"_outbox", cloud:PFX+"_cloud", recoil:PFX+"_recoil_v1", gradeCode:PFX+"_grade_code" };
 function lget(k){ try{ return JSON.parse(localStorage.getItem(k)); }catch(e){ return null; } }
 var saveWarned=false;
 function lset(k,v){ try{ if(v==null) localStorage.removeItem(k); else localStorage.setItem(k, JSON.stringify(v)); return true; }catch(e){ if(!saveWarned){ saveWarned=true; showSaveFail(e); } return false; } }
@@ -537,9 +537,10 @@ function shareAppeal(a){ queueSend("appeals", appealRow(a)); a.sent=true; }
 // Edge Functions (supabase/functions): "grade" asks Claude to grade a typed answer on its meaning,
 // "backup" keeps an online copy of the backup file. Both are opt-in (Settings) and the app works without them.
 var FUNC_URL="https://fzfsqzuselkuynhuiplc.supabase.co/functions/v1/";
-function funcPost(name, body, ms){
+function funcPost(name, body, ms, extra){
   var ctl=window.AbortController?new AbortController():null, timer=ctl?setTimeout(function(){ ctl.abort(); },ms||15000):null;
-  return fetch(FUNC_URL+name,{method:"POST",headers:{apikey:SUPA_KEY,"Content-Type":"application/json"},body:JSON.stringify(body),signal:ctl?ctl.signal:undefined}).then(function(res){
+  var hd={apikey:SUPA_KEY,"Content-Type":"application/json"}; for(var x in (extra||{})) hd[x]=extra[x];
+  return fetch(FUNC_URL+name,{method:"POST",headers:hd,body:JSON.stringify(body),signal:ctl?ctl.signal:undefined}).then(function(res){
     if(timer) clearTimeout(timer);
     return res.json().catch(function(){ return {}; }).then(function(j){ if(!res.ok){ var e=new Error((j&&j.error)||("http_"+res.status)); e.status=res.status; throw e; } return j; });
   }, function(e){ if(timer) clearTimeout(timer); throw e; });
@@ -1099,13 +1100,15 @@ function renderMSession(v){
       s.answer=dontKnow?"":ta.value.trim(); s.appealed=false; s.appealUp=false; s.dclaimed=[];
       if(c.selfGrade){ s.result=null; return go("result"); }
       var kw=keywordResult(dontKnow), wantAI=S.profile.aiGrade===true && !dontKnow && s.answer.split(/\s+/).filter(Boolean).length>=2;
+      var gcode=lget(K.gradeCode);   // Claude grading is private: without the access code nothing is sent
+      if(wantAI && !gcode){ kw.fell="nocode"; s.result=kw; return go("result"); }
       if(!wantAI || navigator.onLine===false){ if(wantAI) kw.fell="offline"; s.result=kw; return go("result"); }
       // Ask Claude. The keyword result is ready as the fallback if the call fails or takes too long.
       var at=s.i; s.grading=true; ta.disabled=true; idkBtn.disabled=true; checkBtn.disabled=true; checkBtn.textContent="Grading\u2026";
       function done(r){ if(S.mSession!==s || s.i!==at || !s.grading) return; s.grading=false; s.result=r; go("result"); }
-      funcPost("grade",{install_id:installId(), card_id:c.id, answer:s.answer.slice(0,1500)}, 15000).then(function(res){
+      funcPost("grade",{install_id:installId(), card_id:c.id, answer:s.answer.slice(0,1500)}, 15000, {"x-grade-code":gcode}).then(function(res){
         var r; try{ r=claudeResult(res,c); }catch(e){ kw.fell="error"; r=kw; } done(r);
-      }, function(e){ kw.fell = e&&e.message==="daily_limit" ? "limit" : "error"; done(kw); });
+      }, function(e){ var m=e&&e.message; kw.fell = m==="daily_limit" ? "limit" : m==="access_code" ? "code" : "error"; done(kw); });
     }
     panel.appendChild(h("p",{class:"cardq",text:c.recall}));
     panel.appendChild(h("label",{class:"sr",for:"recall-input",style:"position:absolute;left:-9999px",text:"Your answer"}));
@@ -1122,7 +1125,7 @@ function renderMSession(v){
       panel.appendChild(h("div",{class:"verdictbar "+shown}, h("b",null,GRADE_NAME[shown], r.full?h("span",{class:"fullstar",text:"★ Full answer"}):null, runNow>=2?h("span",{class:"streak bump",style:"margin-left:8px;vertical-align:middle",text:runNow+" in a row"}):null), h("span",{class:"faint",text:r.n+" of "+r.total+" key point"+(r.total===1?"":"s")+(s.appealUp?" · upgraded":"")})));
       if(s.answer) panel.appendChild(h("p",{class:"youranswer",text:s.answer}));
       if(r.by==="claude") panel.appendChild(h("p",{class:"gradedby",text:"Graded on meaning by Claude."}));
-      else if(r.fell) panel.appendChild(h("p",{class:"gradedby",text: r.fell==="offline" ? "You're offline, so this was graded by keywords on your phone." : r.fell==="limit" ? "Today's Claude grading limit is used up, so this was graded by keywords." : "Claude couldn't be reached, so this was graded by keywords on your phone."}));
+      else if(r.fell) panel.appendChild(h("p",{class:"gradedby",text: r.fell==="offline" ? "You're offline, so this was graded by keywords on your phone." : r.fell==="limit" ? "Today's Claude grading limit is used up, so this was graded by keywords." : r.fell==="nocode" ? "Claude grading needs your access code (Settings > Sharing), so this was graded by keywords." : r.fell==="code" ? "Claude didn't accept your access code, so this was graded by keywords. Check it in Settings > Sharing." : "Claude couldn't be reached, so this was graded by keywords on your phone."}));
       var ai=r.ai||null;
       function aiNote(p,hit){ return (!hit && p && p.note) ? h("small",{class:"ainote",text:(p.status==="contradicted"?"Opposite. ":p.status==="partial"?"Partly there. ":"")+p.note}) : null; }
       panel.appendChild(h("div",{class:"kphead",text:"Must-have"}));
@@ -2796,10 +2799,17 @@ function renderSettings(v){
   [["yes","Send them"],["no","Keep on phone"]].forEach(function(o){ shG.appendChild(h("button",{type:"button","data-k":o[0],"aria-pressed":String(p.shareAppeals===(o[0]==="yes")),onclick:function(){ S.profile.shareAppeals=o[0]==="yes"; setPressed(shG,o[0]); saveProfile(); toast(o[0]==="yes"?"Future appeals will be sent.":"Appeals stay on this phone."); }},o[1])); });
   [["on","Send"],["off","Don't send"]].forEach(function(o){ erG.appendChild(h("button",{type:"button","data-k":o[0],"aria-pressed":String((p.sendErrors!==false)===(o[0]==="on")),onclick:function(){ S.profile.sendErrors=o[0]==="on"; setPressed(erG,o[0]); saveProfile(); }},o[1])); });
   var aiG=h("div",{class:"seg small"});
-  [["on","Claude grades"],["off","Keywords only"]].forEach(function(o){ aiG.appendChild(h("button",{type:"button","data-k":o[0],"aria-pressed":String((p.aiGrade===true)===(o[0]==="on")),onclick:function(){ S.profile.aiGrade=o[0]==="on"; setPressed(aiG,o[0]); saveProfile(); toast(o[0]==="on"?"Claude will grade your answers when you're online.":"Answers are graded on this phone."); }},o[1])); });
+  var codeIn=h("input",{type:"password",class:"inp",id:"set-grade-code",autocomplete:"off",spellcheck:"false",placeholder:"Access code",value:lget(K.gradeCode)||""});
+  var codeNote=h("span",{class:"note"});
+  function codeText(){ codeNote.textContent = lget(K.gradeCode) ? "Saved on this phone. It isn't put in backups, so type it again on a new phone." : "Claude grading is private. Type the access code once and it's kept on this phone."; }
+  codeText();
+  codeIn.addEventListener("change",function(){ var v=codeIn.value.trim(); lset(K.gradeCode, v||null); codeText(); toast(v?"Access code saved.":"Access code removed."); });
+  var codeRow=h("div",{class:"field",style:p.aiGrade===true?"":"display:none"}, h("label",{class:"q",for:"set-grade-code"},"Access code",codeNote), codeIn);
+  [["on","Claude grades"],["off","Keywords only"]].forEach(function(o){ aiG.appendChild(h("button",{type:"button","data-k":o[0],"aria-pressed":String((p.aiGrade===true)===(o[0]==="on")),onclick:function(){ S.profile.aiGrade=o[0]==="on"; setPressed(aiG,o[0]); saveProfile(); codeRow.style.display=o[0]==="on"?"":"none"; toast(o[0]!=="on"?"Answers are graded on this phone.":lget(K.gradeCode)?"Claude will grade your answers when you're online.":"Type your access code below to use Claude grading."); }},o[1])); });
   v.appendChild(h("section",{class:"panel"}, h("h2",{text:"Sharing"}),
     h("p",{class:"sub",text:"Nothing that identifies you is ever sent. Each phone gets a random ID so reports from the same phone can be grouped."}),
-    h("div",{class:"field"}, h("div",{class:"q"},"Answer grading",h("span",{class:"note",text:"Claude grades what you meant, not the exact words, and says what was missing. It sends the card number and your typed answer, and keeps them to check the grader. Offline, or on keywords only, grading happens on this phone."})), aiG),
+    h("div",{class:"field"}, h("div",{class:"q"},"Answer grading",h("span",{class:"note",text:"Claude grades what you meant, not the exact words, and says what was missing. It sends the card number, your typed answer and your access code, and keeps the card and answer to check the grader. Offline, or on keywords only, grading happens on this phone."})), aiG),
+    codeRow,
     h("div",{class:"field"}, h("div",{class:"q"},"Grader appeals",h("span",{class:"note",text:(p.shareAppeals==null?"You'll be asked the first time you appeal. ":"")+"Sends the card, your answer and your note, so the grader can be fixed when it misses a correct answer."})), shG),
     h("div",{class:"field"}, h("div",{class:"q"},"Crash reports",h("span",{class:"note",text:"When something breaks, sends the error, which screen you were on and your browser type. Never anything you typed."})), erG),
     waiting ? h("p",{class:"faint",style:"margin:0",text:waiting+" waiting to send. They go out next time you're online."}) : null));

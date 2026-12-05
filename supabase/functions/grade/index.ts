@@ -1,16 +1,19 @@
-// POST /functions/v1/grade  {install_id, card_id, answer}
+// POST /functions/v1/grade  {install_id, card_id, answer}, header x-grade-code: the access code
 // Grades a typed recall answer with Claude and returns, per key point, whether it was covered and why not.
 // The Claude API key lives here as a secret (ANTHROPIC_API_KEY), never in the app.
 // The card's key points come from cards.json (built from pack-apex.js), not from the request.
+// Private: only a request carrying the access code (secret GRADE_ACCESS_CODE, typed once in the app's Settings) is graded.
+// Without that secret set, the function grades nothing.
 import Anthropic from "npm:@anthropic-ai/sdk";
 import { createClient } from "npm:@supabase/supabase-js@2";
 import cards from "./cards.json" with { type: "json" };
-import { DEFAULT_MODEL, MAX_ANSWER, finalize, parseResponse, requestBody } from "./core.mjs";
+import { DEFAULT_MODEL, MAX_ANSWER, accessOk, codeIsSet, finalize, parseResponse, requestBody } from "./core.mjs";
 
 const ALLOWED = ["https://tedkuhboom-cell.github.io", "http://localhost:8000", "http://localhost:8765", "http://127.0.0.1:8000"];
 const PER_INSTALL = Number(Deno.env.get("GRADE_DAILY_PER_INSTALL") ?? 200); // answers per phone per day
 const GLOBAL = Number(Deno.env.get("GRADE_DAILY_TOTAL") ?? 500); // answers per day, all phones (cost guard: about $0.50 a day on Haiku)
 const MODEL = Deno.env.get("GRADE_MODEL") ?? DEFAULT_MODEL;
+const ACCESS = Deno.env.get("GRADE_ACCESS_CODE") ?? "";
 // Supabase keeps a function running after it replies only for work handed to EdgeRuntime.waitUntil.
 declare const EdgeRuntime: { waitUntil(p: Promise<unknown>): void } | undefined;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -26,7 +29,7 @@ function cors(req: Request) {
   const origin = req.headers.get("origin") ?? "";
   return {
     "Access-Control-Allow-Origin": ALLOWED.includes(origin) ? origin : ALLOWED[0],
-    "Access-Control-Allow-Headers": "authorization, apikey, content-type, x-client-info",
+    "Access-Control-Allow-Headers": "authorization, apikey, content-type, x-client-info, x-grade-code",
     "Access-Control-Allow-Methods": "POST, OPTIONS",
     "Vary": "Origin",
   };
@@ -37,6 +40,9 @@ const json = (req: Request, status: number, body: unknown) =>
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors(req) });
   if (req.method !== "POST") return json(req, 405, { error: "method" });
+  // Checked before anything else, so a stranger's request never reaches Claude or uses up the daily limits.
+  if (!codeIsSet(ACCESS)) return json(req, 503, { error: "not_set_up" });
+  if (!(await accessOk(req.headers.get("x-grade-code") ?? "", ACCESS))) return json(req, 401, { error: "access_code" });
 
   let body: { install_id?: string; card_id?: string; answer?: string };
   try { body = await req.json(); } catch (_) { return json(req, 400, { error: "bad_json" }); }

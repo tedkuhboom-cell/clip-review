@@ -97,3 +97,17 @@ export function parseResponse(response) {
   if (!block) return null;
   try { return JSON.parse(block.text); } catch (_) { return null; }
 }
+
+// The grader is private: a request must carry the access code Ted set as the GRADE_ACCESS_CODE secret.
+// A code shorter than MIN_CODE counts as not set, so a guessable code can't open the grader.
+export const MIN_CODE = 12;
+export function codeIsSet(want) { return typeof want === "string" && want.trim().length >= MIN_CODE; }
+// Compares hashes of the two codes byte by byte, so the time taken doesn't reveal how much of a guess was right.
+export async function accessOk(given, want) {
+  if (!codeIsSet(want) || typeof given !== "string" || !given) return false;
+  const hash = async (s) => new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s.trim())));
+  const [a, b] = await Promise.all([hash(given), hash(want)]);
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a[i] ^ b[i];
+  return diff === 0;
+}
