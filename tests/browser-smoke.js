@@ -1,6 +1,6 @@
 // Drives the real app in headless Chrome (phone-sized) with the two Edge Functions faked.
 //   npm install && npm run smoke
-// Checks: Claude grading shows per-point notes, a failed call falls back to keywords, the typed answer is saved,
+// Checks: Claude grading shows per-point notes and sends the access code only to the grader, a failed call falls back to keywords, the typed answer is saved,
 // the weekly goal and Settings panels render, online backup saves and restores, and nothing throws.
 const http = require("http");
 const fs = require("fs");
@@ -20,6 +20,7 @@ const ymd = (d) => d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, 
 const yesterday = ymd(new Date(Date.now() - 864e5));
 const seed = {
   apex_profile_v1: { setup: true, rank: "Silver I", mains: ["Conduit"], newPerDay: 1, aiGrade: true, sendErrors: false },
+  apex_grade_code: "test-access-code-123",
   apex_manual_v1: { reviews: { "4.1": { box: 1, s: 1, d: 5, due: yesterday, last: yesterday, learned: yesterday, n: 1 }, "3.1": { box: 1, s: 1, d: 5, due: yesterday, last: yesterday, learned: yesterday, n: 1 } }, recall: [], snap: {}, appeals: [], bestStreak: 0 },
 };
 
@@ -33,17 +34,19 @@ const seed = {
   page.on("pageerror", (e) => errors.push(String(e)));
   await page.addInitScript((s) => { if (!localStorage.getItem("apex_profile_v1")) for (const k in s) localStorage.setItem(k, JSON.stringify(s[k])); }, seed);
 
-  let gradeMode = "ok", saved = null, gradeBodies = [];
+  let gradeMode = "ok", saved = null, gradeBodies = [], gradeCodes = [], backupHeaders = [];
   await page.route("**/functions/v1/grade", async (route) => {
     const body = JSON.parse(route.request().postData()); gradeBodies.push(body);
+    const code = route.request().headers()["x-grade-code"]; gradeCodes.push(code);
     if (gradeMode === "down") return route.abort();
+    if (code !== "test-access-code-123") return route.fulfill({ status: 401, contentType: "application/json", body: JSON.stringify({ error: "access_code" }) });
     const pts = (n, f) => Array.from({ length: n }, (_, i) => f(i));
     await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({
       model: "fake", kp: pts(body.card_id === "4.1" ? 3 : 2, (i) => i === 0 ? { status: "covered", hit: true, quote: "x", note: "" } : i === 1 ? { status: "partial", hit: false, quote: "", note: "You named it but didn't say what it does." } : { status: "contradicted", hit: false, quote: "", note: "You said the reverse." }),
       dp: pts(2, (i) => i === 0 ? { status: "contradicted", hit: false, quote: "", note: "You said the reverse here." } : { status: "missing", hit: false, quote: "", note: "Not mentioned." }) }) });
   });
   await page.route("**/functions/v1/backup", async (route) => {
-    const body = JSON.parse(route.request().postData());
+    const body = JSON.parse(route.request().postData()); backupHeaders.push(route.request().headers());
     if (body.action === "save") { saved = body; return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ saved: new Date().toISOString(), bytes: 1 }) }); }
     if (saved && body.install_id === saved.install_id && body.key === saved.key) return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ data: saved.data, saved: new Date().toISOString() }) });
     return route.fulfill({ status: 404, contentType: "application/json", body: JSON.stringify({ error: "not_found" }) });
@@ -68,6 +71,7 @@ const seed = {
   assert.strictEqual(gradeBodies[0].card_id, first);
   assert.ok(/^[0-9a-f-]{36}$/.test(gradeBodies[0].install_id) && gradeBodies[0].card_id, "request carries install id and card id only");
   assert.deepStrictEqual(Object.keys(gradeBodies[0]).sort(), ["answer", "card_id", "install_id"]);
+  assert.strictEqual(gradeCodes[0], "test-access-code-123", "the access code goes with the grading request");
   await page.click("button:has-text('Next card')");
 
   gradeMode = "down";   // Claude unreachable: the keyword grade is used and the app says so
@@ -92,10 +96,12 @@ const seed = {
   await page.click("#gear");
   await page.waitForSelector("text=Answer grading");
   await page.waitForSelector("text=Practice days per week");
+  assert.strictEqual(await page.inputValue("#set-grade-code"), "test-access-code-123", "access code box shows the saved code");
   await page.locator("section:has(h2:text('Online backup')) button[data-k=on]").click();
   await page.waitForSelector("text=Your restore code");
   await page.waitForFunction(() => document.body.textContent.includes("Last online backup: today"));
   assert.ok(saved && saved.data.app === "clip-review" && saved.data.manual.recall.length === 2, "backup sent with the saved answers");
+  assert.ok(!JSON.stringify(saved).includes("test-access-code-123"), "the access code is not in the backup");
   const code = await page.evaluate(() => { const c = JSON.parse(localStorage.getItem("apex_cloud")); return JSON.parse(localStorage.getItem("apex_install_id")) + "." + c.key; });
 
   // --- a fresh phone restores from the code ---
@@ -117,6 +123,32 @@ const seed = {
   const r2 = await p2.evaluate(() => ({ recall: JSON.parse(localStorage.getItem("apex_manual_v1")).recall.length, install: JSON.parse(localStorage.getItem("apex_install_id")) }));
   assert.strictEqual(r2.recall, 2, "restored phone has the answers");
   assert.strictEqual(r2.install, code.split(".")[0], "restored phone keeps backing up to the same code");
+  assert.ok(backupHeaders.length && backupHeaders.every((hd) => !hd["x-grade-code"]), "the access code is never sent to the backup");
+
+  // --- Claude grading is private: a wrong code is refused, and with no code the answer isn't sent at all ---
+  for (const [label, gc, expectText, expectSent] of [
+    ["wrong code", "not-the-right-code", "Claude didn't accept your access code", 1],
+    ["no code", null, "Claude grading needs your access code", 0],
+  ]) {
+    const cx = await browser.newContext({ viewport: { width: 412, height: 915 }, serviceWorkers: "block" });
+    const pg = await cx.newPage();
+    pg.on("pageerror", (e) => errors.push(label + ": " + e));
+    const sd = { ...seed, apex_grade_code: gc };
+    if (gc == null) delete sd.apex_grade_code;
+    await pg.addInitScript((s) => { if (!localStorage.getItem("apex_profile_v1")) for (const k in s) localStorage.setItem(k, JSON.stringify(s[k])); }, sd);
+    let sent = 0;
+    await pg.route("**/functions/v1/grade", (route) => { sent++; return route.request().headers()["x-grade-code"] === "test-access-code-123" ? route.abort() : route.fulfill({ status: 401, contentType: "application/json", body: JSON.stringify({ error: "access_code" }) }); });
+    await pg.goto(url);
+    await pg.click("button:has-text('Start')");
+    await pg.click("button:has-text('Got it, next')");
+    const id = (await pg.locator(".tagrow .tag").nth(1).textContent()).split(" ")[0];
+    await pg.fill("#recall-input", GOOD[id]);
+    await pg.click("button:has-text('Check my answer')");
+    await pg.waitForSelector("text=" + expectText);
+    assert.ok(await pg.locator(".verdictbar.got").count() === 1, label + ": graded by keywords instead");
+    assert.strictEqual(sent, expectSent, label + ": grading requests sent");
+    await cx.close();
+  }
 
   // --- Recoil: pick a gun, trace it, draw it from memory the next day, spray it ---
   async function drawPull(p, id) {
