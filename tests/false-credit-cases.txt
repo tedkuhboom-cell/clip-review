@@ -65,3 +65,9 @@
 3.2 | k1 | Reposition closer and stabilize your recoil, then keep chasing the kill.
 3.2 | k1 | Never reposition. Stabilize your aim and finish them.
 4.14 | k1 | Placement feels worse so I stop fixing it. Dont bother.
+
+# Fourth outside review (2026-12-04, of fe99935): "don't" borrowed from "don't hesitate" in the sentence before.
+4.2 | k1 | Wide swing after a crack. Don't hesitate. Peek the same place twice.
+4.2 | k1 | Wide swing after a crack. Don't hesitate. Peek the same space twice.
+4.2 | k1 | Wide swing after a crack. Never hesitate. Peek the same place twice.
+4.2 | k1 | Wide swing after a crack. Never hesitate. Peek the same space twice.

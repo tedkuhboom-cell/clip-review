@@ -20,9 +20,11 @@
 #   9.6 k1   "stay in the ground": also takes "stay in the air, not the ground" (graded Got it)
 #   4.14 k1  "don't stop fixing placement": also takes "placement feels worse so I stop fixing it"
 #   3.2 k1   "reposition and stabilize": also takes "reposition closer and stabilize your recoil, keep chasing"
+#   4.2 k1   "never peek the same space twice": also takes "Don't hesitate. Peek the same place twice." (the "don't"
+#            is borrowed from the sentence before; found by the fourth review, 2026-12-04)
 #
-# Rule used (after three outside reviews, 2026-12-03/04): a phrasing goes in only if no answer a player might type
+# Rule used (after four outside reviews, 2026-12-03/04): a phrasing goes in only if no answer a player might type
 # uses its words to say something else. Each phrasing tried is kept with the wrong answer that broke it in
 # tests/false-credit-cases.txt, which must stay uncredited.
 
-4.2 k1 + never peek same space twice; never peek same place twice; dont peek same space twice; dont peek same place twice
+# No phrasings are added from this round.
