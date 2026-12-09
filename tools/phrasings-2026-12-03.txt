@@ -1,0 +1,31 @@
+# Record of the phrasings tried and rejected for Ted's grader appeals, 2026-11-08 to 2026-12-02
+# (Settings > Grader appeals). This file adds NOTHING to the pack: running tools/apply-phrasings.js on it reports
+# "added 0", and that is correct. It is kept so the same phrasings are not tried again without the wrong answers
+# that broke them. The real answers are in tests/grader-cases.txt.
+# Appeals NOT accepted (the answer didn't say the point): 0.1b k0 "set up first" (that is point 2 of the same card),
+# 9.10 k3 (backing up is distance, not movement), 8.4 d1, 6.5 d0, 6.5 d1, 0.1b d0. After review also 8.4 k1 ("every loss
+# equals losing 1 shield" leaves out that only a loss that would demote you spends one), the 6.10 bonus (a quick bad
+# choice beating a slow good one is about speed; the bonus is about committing fully instead of halfway) and 3.2 k0
+# ("the cost is the game" doesn't say placement or RP).
+#
+# Right, but left for the Claude grader: no phrasing could take them without also taking wrong answers a player
+# might type, because this grader matches words in any order and can't read "not", "never", or who does what.
+#   0.1b k1  "father team" (typo for faster): also takes "my father plays on our team"
+#   4.5 k0   "prepare for them to swing": doesn't say where to aim; aiming at the edge is the mistake
+#   9.2 k1   "aim right as you move left": "aim left" has the same words
+#   2.5 k2   "take them from someone who is opening it": also takes "take cover from someone opening fire";
+#            the second answer, "kill someone trying to breach", also fits defending your own Stronghold
+#   4.7 k1   "the enemy pushes into nothing": also takes "push into the enemy when nothing is happening"
+#   9.3 k0   "eyes in the target, hands follow": also takes "hands follow your eyes, keep them on the reticle"
+#   6.4 k1   "naming it helps calm your nerves": also takes "naming it does nothing to calm me"
+#   9.6 k1   "stay in the ground": also takes "stay in the air, not the ground" (graded Got it)
+#   4.14 k1  "don't stop fixing placement": also takes "placement feels worse so I stop fixing it"
+#   3.2 k1   "reposition and stabilize": also takes "reposition closer and stabilize your recoil, keep chasing"
+#   4.2 k1   "never peek the same space twice": also takes "Don't hesitate. Peek the same place twice." (the "don't"
+#            is borrowed from the sentence before; found by the fourth review, 2026-12-04)
+#
+# Rule used (after four outside reviews, 2026-12-03/04): a phrasing goes in only if no answer a player might type
+# uses its words to say something else. Each phrasing tried is kept with the wrong answer that broke it in
+# tests/false-credit-cases.txt, which must stay uncredited.
+
+# No phrasings are added from this round.

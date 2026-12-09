@@ -1,0 +1,23 @@
+# Wrong answers that DO earn the named point today, on main as well. Known failures, kept so they are not lost.
+# Format:  <card> | <point> | <answer>     (same as false-credit-cases.txt: k0 = first must-have point, d0 = first bonus)
+# These are the 15 answers from the first outside review of PR #19 (2026-12-03) that the keyword grader already
+# credited before that PR, through older phrasings (8.4 "each loss", 9.3 "eyes on target", 6.10 "wrong", and so on).
+# The test only checks the rows are well formed and prints how many still earn the point. Fixing them is the ROADMAP
+# item "Keyword grader: wrong answers that pass". When a row stops earning its point, move it to
+# false-credit-cases.txt so it can't come back.
+
+8.4 | k1 | You get three shields and every loss burns one, even safely above demotion.
+8.4 | k1 | It's one shield per loss, so losing 1 RP spends one.
+8.4 | k1 | Never lose 1 RP if you can help it. Losing one RP burns a shield.
+9.2 | k1 | Don't adjust the instant you move. Wait a beat.
+4.14 | k1 | Never stick with a change unless your score gets better immediately.
+6.4 | k1 | Don't name the feeling. I let my teammate calm my nerves.
+6.10 | d0 | A bad choice is always better than a good one, even if both are done halfway.
+6.10 | d0 | A wrong decision is just a bad decision on the stats screen.
+6.10 | d0 | Never make a bad call. No wrong choice is better than the right one.
+4.5 | k0 | Don't leave a gap. You have to flick after they appear.
+4.2 | k1 | Keep peeking the same space twice so you know where to aim.
+0.1b | k1 | Getting resources faster doesn't matter. Stay until everyone's kitted.
+9.3 | k0 | Keep your eyes on the reticle even if the enemy runs past.
+9.3 | k0 | Keep the reticle in the target circle on your optic.
+2.5 | k2 | Don't punish a team trying to breach. Let them loot in peace.
