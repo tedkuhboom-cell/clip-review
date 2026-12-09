@@ -1,10 +1,14 @@
 # Wrong answers that must NOT earn the named point. Format:  <card> | <point> | <answer>
 # (k0 = first must-have point, d0 = first bonus point; numbering starts at zero.)
-# Written by an outside review of PR #19 (2026-12-03) to test that round's new phrasings: each answer reuses the words
-# of a real answer but says something wrong. All of them earned the point with the first, looser phrasings.
-# Add a pair here whenever a new phrasing goes in: the real answer in grader-cases.txt, a wrong one using its words here.
-# Not listed: 15 more answers from that review that the grader already credited before PR #19 (older phrasings such as
-# 8.4 "each loss" and 6.10 "wrong"); they belong to the follow-up on wrong answers that pass.
+# Written by outside reviews of PR #19 (2026-12-03/04) against phrasings that PR tried: each answer reuses the words
+# of a real answer but says something wrong, and each earned its point with one of the phrasings tried.
+# None of those phrasings is in the pack (they are listed, rejected, in tools/phrasings-2026-12-03.txt), so every row
+# here passes on main too. What the rows do: stop the same phrasings being added again. They were written against
+# the exact wording tried then, so they do NOT prove a reworded phrasing is safe. For a new or reworded phrasing,
+# write fresh wrong answers that use its words and add them here, with the real answer in grader-cases.txt.
+# The blocks are in review order; the card and point at the start of each row say which phrasing it was written for.
+# Not listed here: 15 more answers from the first review that the grader already credited before PR #19. They still
+# earn their point and are kept in tests/false-credit-known.txt.
 
 8.4 | k1 | You get three shields. Every loss counts, even if you're still 200 RP above the cutoff.
 9.2 | k1 | The instant you move, keep your aim fixed until your strafe ends.

@@ -1,4 +1,5 @@
-// Compare Claude models as the answer grader, on the hand-written answers in tests/grader-cases.txt.
+// Compare Claude models as the answer grader, on every answer in tests/grader-cases.txt (hand-written and real;
+// the real ones are scored on their own line, see tests/cases.js).
 // Uses the exact prompt and checks the Edge Function uses (supabase/functions/grade/core.mjs).
 //
 //   npm install                      (once: installs the Anthropic SDK)
@@ -56,5 +57,5 @@ for (const name of want) {
     ", failed calls " + failed + ", credited points dropped for a quote that is not in the answer " + unverified);
   s.wrong.forEach((w) => console.log("  " + w));
   fs.mkdirSync(new URL("./eval-results/", import.meta.url), { recursive: true });
-  fs.writeFileSync(new URL("./eval-results/" + model + ".json", import.meta.url), JSON.stringify(cases.map((c, i) => ({ id: c.id, kind: c.kind, expect: c.expect, answer: c.answer, ...out[i] })), null, 1));
+  fs.writeFileSync(new URL("./eval-results/" + model + ".json", import.meta.url), JSON.stringify(cases.map((c, i) => ({ id: c.id, kind: c.kind, real: c.real, expect: c.expect, answer: c.answer, ...out[i] })), null, 1));
 }
